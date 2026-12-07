@@ -1,6 +1,8 @@
 numpy>=1.26
 pandas>=2.1
 matplotlib>=3.8
+duckdb>=1.1     # lectura de los TSV de IMDb
+pyarrow>=15     # archivos parquet
 jinja2          # tablas con estilo en el notebook
 pytest>=8
 jupyter
