@@ -19,26 +19,26 @@ Si en el cine domina el primer sesgo y en el anime el segundo, un mismo modelo e
 
 Para la franquicia $i$, sea $\theta_i$ su calidad persistente (lo que comparten las dos partes) y $\varepsilon_{it}$ lo propio de la entrega $t$:
 
-$$
+```math
 Y_{i1} = \theta_i + \varepsilon_{i1}, \qquad
 Y_{i2} = \theta_i + \delta + \varepsilon_{i2} + \eta_i, \qquad
 S_i = \mathbf{1}\{\text{la obra recibe secuela}\}
-$$
+```
 
 donde $\delta$ es el efecto de ser secuela, $\eta_i \geq 0$ la inflación por autoselección de quienes puntúan la segunda parte y $S_i$ depende de $Y_{i1}$ y de la popularidad. La diferencia observada se descompone como
 
-$$
-E[Y_{i2} - Y_{i1} \mid S_i = 1]
+```math
+\mathbb{E}[Y_{i2} - Y_{i1} \mid S_i = 1]
 = \delta
 + \underbrace{\mathbb{E}[\eta_i \mid S_i = 1]}_{\text{autoselección }(+)}
 - \underbrace{\mathbb{E}[\varepsilon_{i1} \mid S_i = 1]}_{\text{regresión a la media }(-)}
-$$
+```
 
 Con errores normales, $\mathbb{E}[\varepsilon_{i1} \mid Y_{i1}] = (1 - \rho)(Y_{i1} - \mu)$, con
 
-$$
+```math
 \rho = \frac{\sigma^2_\theta}{\sigma^2_\theta + \sigma^2_\varepsilon}.
-$$
+```
 
 Algo importante para notar es que la descomposición depende del modelo: $\delta$ es lo que queda una vez descontados los dos sesgos que se miden, no el efecto causal de hacer una secuela. Las implicancias testeables del modelo (la pendiente $\rho - 1$, la correlación de diferencias en cadenas y el tamaño de $\eta$ según qué tanto depende la secuela de la original) se verifican con los datos.
 
@@ -59,11 +59,14 @@ Las fuentes dan una foto actual, no la nota del momento de la decisión. Si $Y_{
 
 **A4. El efecto de ser secuela y la autoselección no dependen de $Y_{i1}$.**
 En general, la pendiente de la regresión de pares es
-$\rho + \operatorname{Cov}(\delta_i + \eta_i,\, Y_{i1}) / \operatorname{Var}(Y_{i1})$,
-que solo coincide con $\rho$ bajo A4. Es plausible que falle: una original mejor retiene más público (menor $\eta_i$) y recibe más presupuesto (mayor $\delta_i$). *Control:* la comparación dentro del mismo usuario estima $\eta$ sin pasar por la pendiente.
 
+```math
+\rho + \frac{\mathrm{Cov}(\delta_i + \eta_i,\, Y_{i1})}{\mathrm{Var}(Y_{i1})},
+```
+
+que solo coincide con $\rho$ bajo A4. Es plausible que falle: una original mejor retiene más público (menor $\eta_i$) y recibe más presupuesto (mayor $\delta_i$). *Control:* la comparación dentro del mismo usuario estima $\eta$ sin pasar por la pendiente.
 **A5. Calidad persistente constante dentro de la franquicia.**
-$\theta_i$ no cambia entre entregas. Con pares da igual; en cadenas de tres o más es testeable: si vale, las diferencias consecutivas $\Delta_t = Y_{t+1} - Y_t$ cumplen $\operatorname{Corr}(\Delta_t, \Delta_{t+1}) = -\tfrac{1}{2}$. Si la calidad deriva ($\theta_t = \theta_{t-1} + u_t$), la correlación queda en $(-\tfrac{1}{2}, 0)$ y su valor indica qué parte de los shocks es permanente.
+$\theta_i$ no cambia entre entregas. Con pares da igual; en cadenas de tres o más es testeable: si vale, las diferencias consecutivas $\Delta_t = Y_{t+1} - Y_t$ cumplen $\mathrm{Corr}(\Delta_t, \Delta_{t+1}) = -\tfrac{1}{2}$. Si la calidad deriva ($\theta_t = \theta_{t-1} + u_t$), la correlación queda en $(-\tfrac{1}{2}, 0)$ y su valor indica qué parte de los shocks es permanente.
 
 **A6. Relación lineal.**
 $\mathbb{E}[Y_{i2} \mid Y_{i1}, X_i]$ es lineal en $Y_{i1}$. No hace falta normalidad; la forma cerrada con errores normales es solo para motivar. *Control:* revisar los residuos cerca del techo de la escala y probar una especificación flexible (splines).
@@ -105,8 +108,12 @@ Si las predicciones no se cumplen, el resultado igual vale: la descomposición d
 **Estrategias principales**
 
 1. **Regresión de pares.** La selección actúa sobre el regresor $Y_1$, así que la regresión de $Y_2$ sobre $Y_1$ entre las obras con secuela no queda sesgada:
-   $$\mathbb{E}[Y_{i2} \mid Y_{i1}, X_i, S_i = 1] = \mu(X_i) + \delta + \bar\eta + \rho\,\bigl(Y_{i1} - \mu(X_i)\bigr)$$
-   La pendiente estima $\rho$ y la ordenada estima $\delta + \bar\eta$. La media $\mu(X_i)$ se condiciona a género, año y popularidad, y se estima con todas las obras, tengan secuela o no. Errores estándar agrupados por franquicia.
+
+   ```math
+   \mathbb{E}[Y_{i2} \mid Y_{i1}, X_i, S_i = 1] = \mu(X_i) + \delta + \bar\eta + \rho\,\bigl(Y_{i1} - \mu(X_i)\bigr)
+   ```
+
+   La pendiente estima $\rho$ (bajo A4) y la ordenada estima $\delta + \bar\eta$. En anime, la estrategia 2 separa los dos términos; en cine, $\delta + \bar\eta$ se reporta como cota superior de $\delta$. La media $\mu(X_i)$ se condiciona a género, año y popularidad, y se estima con todas las obras, tengan secuela o no. Errores estándar agrupados por franquicia.
 2. **Comparación dentro del mismo usuario (anime).** Con las listas públicas de AniList, se comparan las notas de cada usuario que puntuó las dos partes. Esto elimina el cambio de composición del público, pero introduce una regresión a la media a nivel usuario (sigue quien puntuó alto la primera parte). Se corrige con el mismo truco de la regresión de pares, evaluando en la media de *todos* los que puntuaron la parte 1. La diferencia $\bar Y_1^{\text{siguen}} - \bar Y_1^{\text{todos}}$ da una medida directa de la autoselección.
 
 **Estrategias de robustez** (si alcanza el tiempo)
