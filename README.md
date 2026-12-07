@@ -40,6 +40,41 @@ $$
 \rho = \frac{\sigma^2_\theta}{\sigma^2_\theta + \sigma^2_\varepsilon}.
 $$
 
+## Supuestos
+
+La descomposición es una identidad, pero estimar cada término requiere los supuestos de abajo. Para cada uno se indica qué pasa si falla y cómo se pone a prueba; la simulación en `sim/` corre cada estimador con cada supuesto violado a propósito y reporta el sesgo resultante.
+
+**A1. Lo propio de la secuela no es predecible al decidirla.**
+$\mathbb{E}[\varepsilon_{i2} \mid S_i = 1] = 0$. Los efectos sistemáticos (por ejemplo, más presupuesto para la secuela de un éxito) quedan absorbidos en $\delta$.
+
+**A2. Selección sobre observables.**
+$S_i \perp (\theta_i, \varepsilon_{i2}, \eta_i) \mid Y_{i1}, X_i$, donde $X_i$ incluye género, año y popularidad. Bajo A2, seleccionar por el regresor no sesga la regresión:
+$\mathbb{E}[Y_{i2} \mid Y_{i1}, X_i, S_i = 1] = \mathbb{E}[Y_{i2} \mid Y_{i1}, X_i]$.
+*Si falla* (por ejemplo, ventas o material original disponible que predicen $\theta_i$ más allá de $Y_{i1}$), la secuela sale mejor de lo esperado y el sesgo va hacia $\delta > 0$. *Control:* análisis de sensibilidad a selección sobre no observables.
+
+**A3. La nota observada es la nota con la que se decidió.**
+Las fuentes dan una foto actual, no la nota del momento de la decisión. Si $Y_{i1}^{\text{hoy}} \neq Y_{i1}^{\text{entonces}}$, la selección es sobre una versión ruidosa del regresor y A2 deja de valer exactamente. *Control:* simular el sesgo en función de cuánto se movió la nota; controlar por la edad de la obra al momento de medir.
+
+**A4. El efecto de ser secuela y la autoselección no dependen de $Y_{i1}$.**
+En general, la pendiente de la regresión de pares es
+$\rho + \operatorname{Cov}(\delta_i + \eta_i,\, Y_{i1}) / \operatorname{Var}(Y_{i1})$,
+que solo coincide con $\rho$ bajo A4. Es plausible que falle: una original mejor retiene más público (menor $\eta_i$) y recibe más presupuesto (mayor $\delta_i$). *Control:* la comparación dentro del mismo usuario estima $\eta$ sin pasar por la pendiente.
+
+**A5. Calidad persistente constante dentro de la franquicia.**
+$\theta_i$ no cambia entre entregas. Con pares da igual; en cadenas de tres o más es testeable: si vale, las diferencias consecutivas $\Delta_t = Y_{t+1} - Y_t$ cumplen $\operatorname{Corr}(\Delta_t, \Delta_{t+1}) = -\tfrac{1}{2}$. Si la calidad deriva ($\theta_t = \theta_{t-1} + u_t$), la correlación queda en $(-\tfrac{1}{2}, 0)$ y su valor indica qué parte de los shocks es permanente.
+
+**A6. Relación lineal.**
+$\mathbb{E}[Y_{i2} \mid Y_{i1}, X_i]$ es lineal en $Y_{i1}$. No hace falta normalidad; la forma cerrada con errores normales es solo para motivar. *Control:* revisar los residuos cerca del techo de la escala y probar una especificación flexible (splines).
+
+### Qué se identifica en cada caso
+
+| | Bajo A1–A6 | Sin datos por usuario |
+|---|---|---|
+| **Anime** | $\rho$, $\bar\eta$ y $\delta$ por separado | — |
+| **Cine** | $\rho$ y $\delta + \bar\eta$ | Como $\eta \geq 0$, $\delta + \bar\eta$ es una **cota superior** de $\delta$ |
+
+En cine, $\delta$ se reporta como cota salvo que la comparación entre la nota del público y la de la crítica sea creíble; en ese caso pasa de chequeo de robustez a estimación principal.
+
 ## Estimandos
 
 | Símbolo | Qué es |
