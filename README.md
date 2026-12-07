@@ -40,6 +40,8 @@ $$
 \rho = \frac{\sigma^2_\theta}{\sigma^2_\theta + \sigma^2_\varepsilon}.
 $$
 
+Algo importante para notar es que la descomposición depende del modelo: $\delta$ es lo que queda una vez descontados los dos sesgos que se miden, no el efecto causal de hacer una secuela. Las implicancias testeables del modelo (la pendiente $\rho - 1$, la correlación de diferencias en cadenas y el tamaño de $\eta$ según qué tanto depende la secuela de la original) se verifican con los datos.
+
 ## Supuestos
 
 La descomposición es una identidad, pero estimar cada término requiere los supuestos de abajo. Para cada uno se indica qué pasa si falla y cómo se pone a prueba; la simulación en `sim/` corre cada estimador con cada supuesto violado a propósito y reporta el sesgo resultante.
