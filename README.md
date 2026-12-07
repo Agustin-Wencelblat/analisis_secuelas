@@ -216,5 +216,7 @@ secuelas/
 
 ## Cómo reproducir
 
-<!-- TODO: completar cuando exista el pipeline -->
+pip install -r requirements.txt
+python -m pytest sim            # estimadores contra parámetros conocidos
+jupyter notebook notebooks/00_simulacion.ipynb
 
