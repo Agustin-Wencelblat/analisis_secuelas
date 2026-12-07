@@ -96,7 +96,7 @@ Escritas antes de ver los datos:
 1. En cine, $\Delta_{\text{ingenua}} < 0$, y la mayor parte se explica por $\mathrm{RM}$.
 2. En anime, $\Delta_{\text{ingenua}} > 0$, y la mayor parte se explica por $\bar\eta$.
 3. $\bar\eta$ es mayor en anime que en cine, porque una segunda temporada casi no se puede ver sin haber visto la primera.
-4. Magnitudes esperadas: <!-- TODO: completar antes de la Fase 1 --> $\mathrm{RM}_{\text{cine}} \approx$ [ ] puntos; $\bar\eta_{\text{anime}} \approx$ [ ] puntos; $|\delta| <$ [ ] puntos en ambos.
+4. Magnitudes esperadas:  $\mathrm{RM}_{\text{cine}} \approx$ [0,4] puntos; $\bar\eta_{\text{anime}} \approx$ [5] puntos; $\delta$ $\in$ $[-0,3, 0,1]$.
 
 Si las predicciones no se cumplen, el resultado igual vale: la descomposición dice cuánto pesa cada sesgo.
 
@@ -148,6 +148,45 @@ Si algo falla, se ajusta el alcance (por ejemplo, solo cine o solo anime) y se a
 | [AniList GraphQL API](https://docs.anilist.co/) | Relaciones secuela/precuela, notas, popularidad, estudio, listas públicas de usuarios | Límite de requests; todo se cachea y se descarga en lotes |
 
 Los datos crudos no se suben al repo. Las listas de usuarios se usan solo de forma agregada y no se publican nombres de usuario.
+
+### Reglas de inclusión
+
+Fijadas antes de contar pares. Cada umbral se acompaña de un análisis de sensibilidad con un valor alternativo.
+
+**Cine (IMDb + Wikidata)**
+
+- **Par:** dos películas consecutivas de una cadena de Wikidata (P155/P156), ordenadas por **fecha de estreno**, no por cronología de la historia. Las precuelas cuentan como la parte siguiente.
+- **Tipo:** `titleType = movie` en IMDb para las dos partes. Se excluyen cortos, películas para TV, documentales y especiales.
+- **Fuera de la muestra principal:** remakes, reboots y spinoffs (no están unidos por P155/P156 dentro de la misma cadena).
+- **Votos mínimos:** ≥ 1.000 votos en cada parte. Sensibilidad: ≥ 10.000.
+- **Antigüedad:** la original se estrenó entre 1970 y 2020, para que haya habido tiempo de decidir una secuela.
+- **Tiempo entre partes:** ≤ 10 años en la muestra principal. Las secuelas tardías (*legacy sequels*) se analizan como subgrupo, porque la decisión se tomó con información muy distinta.
+- **Población de referencia para $\mu(X)$:** todas las películas que cumplen los mismos filtros de tipo, votos y año y que no son secuelas (primeras partes y obras únicas).
+
+**Anime (AniList)**
+
+- **Par:** dos entradas unidas por una relación `SEQUEL`, las dos con `format = TV`. Se excluyen películas, OVAs, ONAs, especiales, recaps y `TV_SHORT`. Sensibilidad: incluir ONA.
+- **Estado:** las dos partes con `status = FINISHED` y `averageScore` no nulo.
+- **Popularidad mínima:** ≥ 1.000 usuarios en cada parte. Sensibilidad: ≥ 10.000.
+- **Antigüedad:** la original empezó entre 2000 y 2020.
+- **Continuaciones programadas:** si la parte siguiente empieza menos de 4 meses después de que termina la anterior (por ejemplo, un segundo cour), el par sale de la muestra principal y pasa a la estrategia de secuelas encargadas antes del estreno.
+- **Población de referencia:** todos los anime TV que cumplen los mismos filtros y no son secuela de otra entrada TV.
+
+**Usuarios (AniList)**
+
+- **Puntajes:** se normalizan con `score(format: POINT_100)`. El valor 0 significa "sin puntaje" y se excluye.
+- **Formato:** se excluyen usuarios con escala de 3 puntos (`POINT_3`), demasiado gruesa.
+- **Quiénes cuentan para la parte 1:** todos los que la puntuaron, con estado `COMPLETED` o `DROPPED`.
+- **Quiénes cuentan para la parte 2:** los que puntuaron las dos partes.
+
+**Validación**
+
+- Se revisan a mano 30 pares por medio, elegidos al azar. Se cuenta como error un par que no es secuela, un orden equivocado o un tipo mal clasificado.
+- Se reportan la tasa de error y su intervalo.
+
+**Dependencia entre pares**
+
+- Todos los pares de una cadena entran en la muestra; los errores estándar se agrupan por franquicia.
 
 ## Estructura
 
