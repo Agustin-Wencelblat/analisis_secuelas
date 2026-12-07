@@ -28,7 +28,7 @@ $$
 donde $\delta$ es el efecto de ser secuela, $\eta_i \geq 0$ la inflación por autoselección de quienes puntúan la segunda parte y $S_i$ depende de $Y_{i1}$ y de la popularidad. La diferencia observada se descompone como
 
 $$
-\mathbb{E}[Y_{i2} - Y_{i1} \mid S_i = 1]
+E[Y_{i2} - Y_{i1} \mid S_i = 1]
 = \delta
 + \underbrace{\mathbb{E}[\eta_i \mid S_i = 1]}_{\text{autoselección }(+)}
 - \underbrace{\mathbb{E}[\varepsilon_{i1} \mid S_i = 1]}_{\text{regresión a la media }(-)}
