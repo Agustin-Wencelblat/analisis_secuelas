@@ -99,7 +99,10 @@ Escritas antes de ver los datos:
 1. En cine, $\Delta_{\text{ingenua}} < 0$, y la mayor parte se explica por $\mathrm{RM}$.
 2. En anime, $\Delta_{\text{ingenua}} > 0$, y la mayor parte se explica por $\bar\eta$.
 3. $\bar\eta$ es mayor en anime que en cine, porque una segunda temporada casi no se puede ver sin haber visto la primera.
-4. Magnitudes esperadas:  $\mathrm{RM}_{\text{cine}} \approx$ [0,4] puntos; $\bar\eta_{\text{anime}} \approx$ [5] puntos; $\delta$ $\in$ $[-0,3, 0,1]$.
+4. Magnitudes esperadas:
+   - $`\mathrm{RM}_{\text{cine}} \approx 0{,}4`$ puntos (escala IMDb, 1–10);
+   - $`\bar\eta_{\text{anime}} \approx 5`$ puntos (escala AniList, 0–100);
+   - $`\delta \in [-0{,}3;\ 0{,}1]`$ en cine (escala IMDb) y $`\delta \in [-3;\ 1]`$ en anime (escala AniList).
 
 Si las predicciones no se cumplen, el resultado igual vale: la descomposición dice cuánto pesa cada sesgo.
 
