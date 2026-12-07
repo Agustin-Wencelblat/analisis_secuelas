@@ -19,11 +19,11 @@ Si en el cine domina el primer sesgo y en el anime el segundo, un mismo modelo e
 
 Para la franquicia $i$, sea $\theta_i$ su calidad persistente (lo que comparten las dos partes) y $\varepsilon_{it}$ lo propio de la entrega $t$:
 
-$$
+$
 Y_{i1} = \theta_i + \varepsilon_{i1}, \qquad
 Y_{i2} = \theta_i + \delta + \varepsilon_{i2} + \eta_i, \qquad
 S_i = \mathbf{1}\{\text{la obra recibe secuela}\}
-$$
+$
 
 donde $\delta$ es el efecto de ser secuela, $\eta_i \geq 0$ la inflación por autoselección de quienes puntúan la segunda parte y $S_i$ depende de $Y_{i1}$ y de la popularidad. La diferencia observada se descompone como
 
