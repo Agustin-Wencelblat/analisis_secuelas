@@ -1,7 +1,7 @@
 """Descarga los datasets no comerciales de IMDb y arma la tabla de películas.
 
 Uso (desde la raíz del repo):
-    python -m src.ingest.imdb            # descarga si falta y arma el parquet
+    python -m src.ingest.imdb            # descarga si falta y arma el parquet (si ya está, solo lo rearma)
     python -m src.ingest.imdb --force    # vuelve a descargar todo
 
 Salidas:
@@ -72,6 +72,7 @@ def build_movies(raw_dir: Path = RAW_DIR, out: Path = OUT) -> int:
             SELECT
                 b.tconst,
                 b.primaryTitle                     AS title,
+                b.originalTitle                    AS original_title,
                 TRY_CAST(b.startYear AS INTEGER)   AS year,
                 TRY_CAST(b.runtimeMinutes AS INTEGER) AS runtime,
                 b.genres,

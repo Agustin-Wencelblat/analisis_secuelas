@@ -2,13 +2,16 @@
 
 Uso (desde la raíz del repo, después de correr las dos ingestas):
     python -m src.viability.cine            # pares + reporte + muestra para validar
-    python -m src.viability.cine validar    # tasa de error de la muestra ya completada
+    python -m src.viability.cine validar    # resultados de las muestras ya completadas
+    python -m src.viability.cine --force    # rearmar y regenerar las muestras de validación
 
 Salidas:
     data/interim/cine_pares.parquet       todos los pares, con banderas y si entran a la muestra
     data/interim/cine_referencia.parquet  población de referencia para mu(X)
     reports/viabilidad_cine.md            embudo, cobertura y criterio de viabilidad
-    reports/validacion_cine.csv           30 pares al azar para revisar a mano
+    data/interim/cine_descartados.parquet pares que la regla del título deja afuera
+    reports/validacion_cine.csv           30 pares de la muestra, para revisar a mano
+    reports/validacion_cine_descartados.csv  30 pares descartados, para revisar a mano
 
 El reporte no muestra diferencias de nota entre partes: esta etapa decide si
 hay datos suficientes, no qué dicen.
@@ -16,20 +19,30 @@ hay datos suficientes, no qué dicen.
 Cómo se arman los pares
 -----------------------
 1. Los vínculos de Wikidata entre dos películas de IMDb forman un grafo; cada
-   componente conexa es una franquicia.
-2. Dentro de cada franquicia las películas se ordenan por año de estreno (los
+   componente conexa es un "universo". Puede ser una saga, un universo
+   compartido (DC, Star Wars con sus spin-offs) o una cadena que no es de
+   secuelas (en Wikidata, "sigue a" también se usa para el orden de un premio).
+2. Dentro de cada universo, las películas que comparten título forman sagas:
+   empiezan con la misma palabra significativa, o las palabras de una están
+   todas en la otra. Así Wonder Woman -> Wonder Woman 1984 es un par, pero
+   Man of Steel -> Suicide Squad no.
+3. Dentro de cada saga las películas se ordenan por año de estreno (los
    empates, por la dirección de los vínculos) y se toman pares consecutivos.
-   Así una precuela estrenada después cuenta como la parte siguiente.
-3. Las reglas de inclusión se aplican a cada par, no a cada película, para no
-   saltear eslabones (si una parte tiene pocos votos, el par se cae; no se
-   une la parte anterior con la siguiente).
+   Una precuela estrenada después cuenta como la parte siguiente.
+4. Las reglas de inclusión se aplican a cada par, no a cada película, para no
+   saltear eslabones.
+5. Los pares que serían consecutivos en el universo pero no comparten saga se
+   guardan aparte: una muestra se valida a mano para estimar cuántas secuelas
+   reales pierde la regla del título (por ejemplo, las de James Bond).
 """
 
 from __future__ import annotations
 
 import argparse
 import math
+import re
 import sys
+import unicodedata
 from collections import defaultdict, deque
 from datetime import date
 from pathlib import Path
@@ -46,6 +59,8 @@ PAIRS_PATH = DATA_INTERIM / "cine_pares.parquet"
 REF_PATH = DATA_INTERIM / "cine_referencia.parquet"
 REPORT_PATH = REPORTS / "viabilidad_cine.md"
 VALIDATION_PATH = REPORTS / "validacion_cine.csv"
+DISCARDED_PATH = REPORTS / "validacion_cine_descartados.csv"
+DISCARDED_PARQUET = DATA_INTERIM / "cine_descartados.parquet"
 
 VALIDATION_COLS = ["es_secuela", "orden_ok", "tipo_ok"]
 
@@ -107,51 +122,93 @@ def _depths(nodes: list[str], edges: list[tuple[str, str]]) -> tuple[dict[str, i
     return depth, False
 
 
-def build_pairs(movies: pd.DataFrame, edges: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Pares consecutivos por año de estreno dentro de cada franquicia.
+# ---------------------------------------------------------------------------
+# Sagas: películas del mismo universo que comparten título
+# ---------------------------------------------------------------------------
 
-    Devuelve la tabla de pares (sin filtrar) y los conteos del embudo previo.
+_STOP = {
+    # inglés
+    "the", "and", "of", "in", "on", "at", "to", "for", "with", "from", "part", "chapter",
+    "episode", "vol", "volume", "movie", "film", "an",
+    # español, portugués, francés, italiano, alemán
+    "el", "la", "los", "las", "lo", "un", "una", "de", "del", "en", "y", "os", "as", "do",
+    "dos", "da", "das", "le", "les", "des", "du", "et", "il", "gli", "di", "der", "die",
+    "das", "den", "dem", "und", "ein", "eine",
+}
+_ROMAN = re.compile(r"^(?:i{1,3}|iv|vi{0,3}|ix|xi{0,3}|xiv|xv)$")
+
+
+def title_key(title) -> tuple[str, frozenset]:
+    """(primera palabra significativa, conjunto de palabras significativas).
+
+    Se pasa a minúsculas, se sacan tildes, números, romanos y palabras vacías,
+    y se recorta una 's' final ("Aliens" -> "alien").
     """
-    funnel = {"vinculos_wikidata": len(edges)}
-    mv = movies.set_index("tconst")
-    valid = set(mv.index[mv["year"].notna() & mv["votes"].notna() & mv["rating"].notna()])
+    if not isinstance(title, str) or not title:
+        return ("", frozenset())
+    s = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
+    words = []
+    for w in re.findall(r"[a-z]+|[0-9]+", s):  # "Alien³" -> "alien", "3"
+        if w.isdigit() or _ROMAN.match(w) or w in _STOP or len(w) < 2:
+            continue
+        if len(w) > 3 and w.endswith("s"):
+            w = w[:-1]
+        words.append(w)
+    return (words[0] if words else "", frozenset(words))
 
-    e = edges[edges.a_imdb.isin(valid) & edges.b_imdb.isin(valid)]
-    e = e.drop_duplicates(["a_imdb", "b_imdb"])
-    funnel["vinculos_entre_peliculas"] = len(e)
 
-    edge_list = list(zip(e.a_imdb, e.b_imdb))
-    directed = set(edge_list)
-    edge_set = directed | {(b, a) for a, b in edge_list}
-    serie = dict(zip(e.a_imdb, e.serie_qid))
+def same_saga(keys_a: list, keys_b: list) -> bool:
+    """Dos películas son de la misma saga si, para alguna variante de título
+    (principal u original), empiezan con la misma palabra significativa o las
+    palabras de una están todas en la otra ("First Blood" y
+    "Rambo: First Blood Part II")."""
+    for ha, wa in keys_a:
+        for hb, wb in keys_b:
+            if not wa or not wb:
+                continue
+            if ha == hb or wa <= wb or wb <= wa:
+                return True
+    return False
 
-    nodes = set(e.a_imdb) | set(e.b_imdb)
-    comp = _components(nodes, edge_list)
-    members = defaultdict(list)
-    for n, root in comp.items():
-        members[root].append(n)
-    edges_by_comp = defaultdict(list)
+
+PAIR_COLUMNS = [
+    "franquicia", "n_franquicia", "parte", "universo", "sagas_en_universo",
+    "tconst_1", "titulo_1", "anio_1", "votos_1", "nota_1", "generos_1", "directores_1",
+    "tconst_2", "titulo_2", "anio_2", "votos_2", "nota_2", "generos_2", "directores_2",
+    "brecha_anios", "vinculo_directo", "reordenado", "mismo_anio", "ramificada", "ciclo", "serie_qid",
+]
+
+
+def _consecutive(groups: dict, mv: pd.DataFrame, edge_list, directed, edge_set, serie,
+                 universe: dict, n_sagas_in_universe: dict) -> pd.DataFrame:
+    """Pares consecutivos por año de estreno dentro de cada grupo."""
+    edges_by_group = defaultdict(list)
+    group_of = {n: g for g, ms in groups.items() for n in ms}
     for a, b in edge_list:
-        edges_by_comp[comp[a]].append((a, b))
+        if a in group_of and group_of.get(b) == group_of[a]:
+            edges_by_group[group_of[a]].append((a, b))
 
     rows = []
-    for root, ms in members.items():
-        ce = edges_by_comp[root]
+    for g, ms in groups.items():
+        if len(ms) < 2:
+            continue
+        ce = edges_by_group[g]
         depth, cycle = _depths(ms, ce)
         outdeg, indeg = defaultdict(int), defaultdict(int)
         for a, b in ce:
             outdeg[a] += 1
             indeg[b] += 1
         branched = any(v > 1 for v in outdeg.values()) or any(v > 1 for v in indeg.values())
-
         order = sorted(ms, key=lambda t: (int(mv.at[t, "year"]), depth[t], t))
-        fid = order[0]
+        u = universe[order[0]]
         for k, (t1, t2) in enumerate(zip(order[:-1], order[1:]), start=1):
             m1, m2 = mv.loc[t1], mv.loc[t2]
             rows.append({
-                "franquicia": fid,
+                "franquicia": order[0],
                 "n_franquicia": len(order),
                 "parte": k,
+                "universo": u,
+                "sagas_en_universo": n_sagas_in_universe[u],
                 "tconst_1": t1, "titulo_1": m1.title, "anio_1": int(m1.year),
                 "votos_1": int(m1.votes), "nota_1": float(m1.rating), "generos_1": m1.genres,
                 "directores_1": m1.directors,
@@ -166,9 +223,76 @@ def build_pairs(movies: pd.DataFrame, edges: pd.DataFrame) -> tuple[pd.DataFrame
                 "ciclo": cycle,
                 "serie_qid": serie.get(t1, "") or serie.get(t2, ""),
             })
-    pairs = pd.DataFrame(rows).sort_values(["franquicia", "parte"], ignore_index=True)
-    funnel["franquicias"] = len(members)
+    if not rows:
+        return pd.DataFrame(columns=PAIR_COLUMNS)
+    return pd.DataFrame(rows).sort_values(["franquicia", "parte"], ignore_index=True)
+
+
+def build_pairs(movies: pd.DataFrame, edges: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Pares consecutivos por año de estreno dentro de cada saga.
+
+    1. Los vínculos de Wikidata definen universos (componentes conexas). Un
+       universo puede ser una saga, un universo compartido (DC, Star Wars con
+       sus spin-offs) o una cadena que no es de secuelas (el orden de un premio).
+    2. Dentro de cada universo, las películas que comparten título
+       (`same_saga`) forman sagas. Los pares se arman dentro de cada saga.
+
+    Devuelve los pares (sin filtrar) y los conteos del embudo. Los pares que
+    serían consecutivos en el universo pero quedan fuera de toda saga se
+    guardan en `funnel["descartados"]` para estimar cuántas secuelas reales
+    se pierden.
+    """
+    funnel = {"vinculos_wikidata": len(edges)}
+    mv = movies.set_index("tconst")
+    valid = set(mv.index[mv["year"].notna() & mv["votes"].notna() & mv["rating"].notna()])
+
+    e = edges[edges.a_imdb.isin(valid) & edges.b_imdb.isin(valid)]
+    e = e.drop_duplicates(["a_imdb", "b_imdb"])
+    funnel["vinculos_entre_peliculas"] = len(e)
+
+    edge_list = list(zip(e.a_imdb, e.b_imdb))
+    directed = set(edge_list)
+    edge_set = directed | {(b, a) for a, b in edge_list}
+    serie = dict(zip(e.a_imdb, e.serie_qid))
+    nodes = set(e.a_imdb) | set(e.b_imdb)
+
+    universe = _components(nodes, edge_list)
+    uni_members = defaultdict(list)
+    for n, r in universe.items():
+        uni_members[r].append(n)
+
+    has_orig = "original_title" in mv.columns
+    keys = {t: [title_key(mv.at[t, "title"])]
+               + ([title_key(mv.at[t, "original_title"])] if has_orig else [])
+            for t in nodes}
+    saga_edges = []
+    for ms in uni_members.values():
+        for i, a in enumerate(ms):
+            for b in ms[i + 1:]:
+                if same_saga(keys[a], keys[b]):
+                    saga_edges.append((a, b))
+    saga = _components(nodes, saga_edges)
+    saga_members = defaultdict(list)
+    for n, r in saga.items():
+        saga_members[r].append(n)
+    n_sagas = defaultdict(int)
+    for r, ms in saga_members.items():
+        if len(ms) > 1:
+            n_sagas[universe[r]] += 1
+
+    args = (mv, edge_list, directed, edge_set, serie, universe, n_sagas)
+    pairs = _consecutive(saga_members, *args)
+    uni_pairs = _consecutive(uni_members, *args)
+    kept = set(zip(pairs.tconst_1, pairs.tconst_2))
+    mask = [saga[a] != saga[b] and (a, b) not in kept
+            for a, b in zip(uni_pairs.tconst_1, uni_pairs.tconst_2)]
+    dropped = uni_pairs[pd.Series(mask, index=uni_pairs.index, dtype=bool)]
+
+    funnel["universos"] = len(uni_members)
+    funnel["pares_consecutivos_universo"] = len(uni_pairs)
+    funnel["sagas"] = sum(1 for ms in saga_members.values() if len(ms) > 1)
     funnel["pares_consecutivos"] = len(pairs)
+    funnel["descartados"] = dropped.reset_index(drop=True)
     return pairs, funnel
 
 
@@ -177,8 +301,9 @@ def build_pairs(movies: pd.DataFrame, edges: pd.DataFrame) -> tuple[pd.DataFrame
 # ---------------------------------------------------------------------------
 
 def _has_excluded_genre(genres: pd.Series) -> pd.Series:
-    g = genres.fillna("")
-    return g.apply(lambda s: any(x in s.split(",") for x in R.EXCLUDE_GENRES))
+    g = genres.fillna("").astype(str)
+    return pd.Series([any(x in s.split(",") for x in R.EXCLUDE_GENRES) for s in g],
+                     index=g.index, dtype=bool)
 
 
 def apply_rules(pairs: pd.DataFrame, min_votes: int = R.MIN_VOTES) -> pd.DataFrame:
@@ -224,26 +349,36 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return (max(0.0, center - half), min(1.0, center + half))
 
 
-def validation_sample(pairs: pd.DataFrame, n: int = R.VALIDATION_N, seed: int = 2026) -> pd.DataFrame:
-    main = pairs[pairs.principal]
-    s = main.sample(n=min(n, len(main)), random_state=seed).sort_values(["franquicia", "parte"])
+def _sample(df: pd.DataFrame, n: int, seed: int, cols: list[str]) -> pd.DataFrame:
+    s = df.sample(n=min(n, len(df)), random_state=seed).sort_values(["franquicia", "parte"])
     imdb = "https://www.imdb.com/title/"
     out = pd.DataFrame({
-        "franquicia": s.franquicia,
         "titulo_1": s.titulo_1, "anio_1": s.anio_1, "url_1": imdb + s.tconst_1 + "/",
         "titulo_2": s.titulo_2, "anio_2": s.anio_2, "url_2": imdb + s.tconst_2 + "/",
         "banderas": s.apply(_flags, axis=1),
     })
-    for c in VALIDATION_COLS:
+    for c in cols:
         out[c] = ""
     out["comentario"] = ""
     return out
+
+
+def validation_sample(pairs: pd.DataFrame, n: int = R.VALIDATION_N, seed: int = 2026) -> pd.DataFrame:
+    """Pares de la muestra principal: mide la precisión (cuántos no son secuelas)."""
+    return _sample(pairs[pairs.principal], n, seed, VALIDATION_COLS)
+
+
+def discarded_sample(dropped: pd.DataFrame, n: int = R.VALIDATION_N, seed: int = 2026) -> pd.DataFrame:
+    """Pares descartados por no compartir título: mide cuántas secuelas reales se pierden."""
+    return _sample(dropped[dropped.principal], n, seed, ["es_secuela"])
 
 
 def _flags(r) -> str:
     f = [name for name in ("reordenado", "mismo_anio", "ramificada", "ciclo") if r[name]]
     if not r.vinculo_directo:
         f.append("sin_vinculo_directo")
+    if r.get("sagas_en_universo", 1) > 1:
+        f.append("universo_compartido")
     return ",".join(f)
 
 
@@ -252,7 +387,7 @@ def _fmt(n) -> str:
 
 
 def write_report(pairs: pd.DataFrame, funnel: dict, ref: pd.DataFrame,
-                 n_sens: int, path: Path = REPORT_PATH) -> str:
+                 n_sens: int, dropped: pd.DataFrame, path: Path = REPORT_PATH) -> str:
     main = pairs[pairs.principal]
     n_main = len(main)
     fr = main.groupby("franquicia").size()
@@ -268,18 +403,21 @@ def write_report(pairs: pd.DataFrame, funnel: dict, ref: pd.DataFrame,
         "|---|---:|",
         f"| Vínculos de Wikidata con ID de IMDb en ambas puntas | {_fmt(funnel['vinculos_wikidata'])} |",
         f"| … entre dos películas de IMDb con nota y año | {_fmt(funnel['vinculos_entre_peliculas'])} |",
-        f"| Franquicias (componentes conexas) | {_fmt(funnel['franquicias'])} |",
-        f"| Pares consecutivos por año de estreno | {_fmt(funnel['pares_consecutivos'])} |",
+        f"| Universos (componentes conexas de los vínculos) | {_fmt(funnel['universos'])} |",
+        f"| Pares consecutivos por estreno dentro de cada universo | {_fmt(funnel['pares_consecutivos_universo'])} |",
+        f"| Sagas (películas del mismo universo que comparten título) | {_fmt(funnel['sagas'])} |",
+        f"| Pares consecutivos por estreno dentro de cada saga | {_fmt(funnel['pares_consecutivos'])} |",
         f"| … con ≥ {_fmt(R.MIN_VOTES)} votos en ambas partes | {_fmt(int(pairs.ok_votos.sum()))} |",
         f"| … y sin {', '.join(sorted(R.EXCLUDE_GENRES))} | {_fmt(int((pairs.ok_votos & pairs.ok_genero).sum()))} |",
         f"| … y parte 1 estrenada entre {R.YEAR_MIN} y {R.YEAR_MAX} | {_fmt(int((pairs.ok_votos & pairs.ok_genero & pairs.ok_anio).sum()))} |",
         f"| **… y ≤ {R.MAX_GAP} años entre partes: muestra principal** | **{_fmt(n_main)}** |",
         f"| Secuelas tardías (> {R.MAX_GAP} años, subgrupo aparte) | {_fmt(int(pairs.tardia.sum()))} |",
+        f"| Descartados por no compartir título (y que cumplirían las demás reglas) | {_fmt(int(dropped.principal.sum()))} |",
         "",
         "## Muestra principal",
         "",
-        f"- Pares: **{_fmt(n_main)}** en **{_fmt(len(fr))}** franquicias.",
-        f"- Pares por franquicia: mediana {fr.median():.0f}, máximo {fr.max() if len(fr) else 0}.",
+        f"- Pares: **{_fmt(n_main)}** en **{_fmt(len(fr))}** sagas.",
+        f"- Pares por saga: mediana {fr.median():.0f}, máximo {fr.max() if len(fr) else 0}.",
         f"- Años entre partes: mediana {main.brecha_anios.median():.0f}, "
         f"rango {main.brecha_anios.min()}–{main.brecha_anios.max()}." if n_main else "- Años entre partes: —",
         f"- Sensibilidad: con ≥ {_fmt(R.MIN_VOTES_SENS)} votos quedan **{_fmt(n_sens)}** pares.",
@@ -288,10 +426,11 @@ def write_report(pairs: pd.DataFrame, funnel: dict, ref: pd.DataFrame,
         "",
         "| Bandera | Pares | Qué significa |",
         "|---|---:|---|",
+        f"| `universo_compartido` | {int((main.sagas_en_universo > 1).sum())} | la saga es parte de un universo con otras sagas |",
         f"| `reordenado` | {int(main.reordenado.sum())} | Wikidata los vincula al revés del estreno (precuelas) |",
-        f"| `sin_vinculo_directo` | {int((~main.vinculo_directo).sum())} | consecutivos por estreno pero sin vínculo directo |",
+        f"| `sin_vinculo_directo` | {int((~main.vinculo_directo).sum())} | consecutivos en la saga pero sin vínculo directo |",
         f"| `mismo_anio` | {int(main.mismo_anio.sum())} | estrenadas el mismo año: el orden sale de los vínculos |",
-        f"| `ramificada` | {int(main.ramificada.sum())} | la franquicia tiene ramas (spin-offs o vínculos dobles) |",
+        f"| `ramificada` | {int(main.ramificada.sum())} | la saga tiene ramas (vínculos dobles) |",
         f"| `ciclo` | {int(main.ciclo.sum())} | los vínculos forman un ciclo: probable error en Wikidata |",
         "",
         "## Población de referencia para $\\mu(X)$",
@@ -302,15 +441,17 @@ def write_report(pairs: pd.DataFrame, funnel: dict, ref: pd.DataFrame,
         "## Criterio de viabilidad",
         "",
         f"- {'✅' if n_main >= R.MIN_PAIRS else '❌'} ≥ {R.MIN_PAIRS} pares en la muestra principal: {_fmt(n_main)}.",
-        f"- ⏳ Tasa de error de Wikidata < {R.VALIDATION_MAX_ERROR:.0%}: pendiente. "
+        f"- ⏳ Tasa de error < {R.VALIDATION_MAX_ERROR:.0%}: pendiente. "
         "Completar `reports/validacion_cine.csv` y correr `python -m src.viability.cine validar`.",
+        "- ⏳ Secuelas reales entre los descartados: pendiente. "
+        "Completar `reports/validacion_cine_descartados.csv` (informativo, no es criterio).",
         "",
-        "Las franquicias más grandes (revisar que no mezclen cosas distintas):",
+        "Las sagas más grandes (revisar que no mezclen cosas distintas):",
         "",
     ]
     big = (pairs.groupby("franquicia")
            .agg(n=("n_franquicia", "first"), primera=("titulo_1", "first"))
-           .sort_values("n", ascending=False).head(10))
+           .sort_values("n", ascending=False).head(15))
     lines += ["| Primera película | Películas |", "|---|---:|"]
     lines += [f"| {r.primera} | {r.n} |" for r in big.itertuples()]
     text = "\n".join(lines) + "\n"
@@ -319,33 +460,56 @@ def write_report(pairs: pd.DataFrame, funnel: dict, ref: pd.DataFrame,
     return text
 
 
-def validate(path: Path = VALIDATION_PATH, report: Path = REPORT_PATH) -> dict:
-    """Lee la muestra completada a mano y calcula la tasa de error."""
+def _read_validation(path: Path, cols: list[str]) -> pd.DataFrame:
     # Excel en español guarda los CSV con ';' y a veces en latin-1: se aceptan ambos.
     try:
         v = pd.read_csv(path, sep=None, engine="python", dtype=str, encoding="utf-8-sig")
     except UnicodeDecodeError:
         v = pd.read_csv(path, sep=None, engine="python", dtype=str, encoding="latin-1")
-    v = v.fillna("")
-    answers = v[VALIDATION_COLS].apply(lambda c: c.str.strip().str.lower())
+    answers = v.fillna("")[cols].apply(lambda c: c.str.strip().str.lower())
+    if (~answers.isin(["s", "n", ""])).any(axis=None):
+        raise ValueError(f"Las columnas {', '.join(cols)} solo aceptan 's' o 'n'.")
+    return answers
+
+
+def _replace_line(report: Path, marker: str, new: str) -> None:
+    if not report.exists():
+        return
+    text = report.read_text(encoding="utf-8")
+    old = next((l for l in text.splitlines() if marker in l), None)
+    if old:
+        report.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def validate(path: Path = VALIDATION_PATH, report: Path = REPORT_PATH) -> dict:
+    """Precisión: proporción de pares de la muestra principal que no son secuelas."""
+    answers = _read_validation(path, VALIDATION_COLS)
     pending = (answers == "").any(axis=1)
-    bad_values = ~answers.isin(["s", "n", ""]).all(axis=1)
-    if bad_values.any():
-        raise ValueError("Las columnas es_secuela, orden_ok y tipo_ok solo aceptan 's' o 'n'.")
     done = answers[~pending]
-    errors = int((done == "n").any(axis=1).sum())
-    n = len(done)
+    errors, n = int((done == "n").any(axis=1).sum()), len(done)
     lo, hi = wilson(errors, n)
     res = {"revisados": n, "pendientes": int(pending.sum()), "errores": errors,
            "tasa": errors / n if n else float("nan"), "ic95": (lo, hi)}
-    if report.exists() and n:
+    if n:
         ok = res["tasa"] < R.VALIDATION_MAX_ERROR
-        text = report.read_text(encoding="utf-8")
-        old = next((l for l in text.splitlines() if "Tasa de error de Wikidata" in l), None)
-        new = (f"- {'✅' if ok else '❌'} Tasa de error de Wikidata < {R.VALIDATION_MAX_ERROR:.0%}: "
-               f"{errors}/{n} = {res['tasa']:.0%} (IC 95 % de Wilson: {lo:.0%}–{hi:.0%}).")
-        if old:
-            report.write_text(text.replace(old, new), encoding="utf-8")
+        _replace_line(report, "Tasa de error <",
+                      f"- {'✅' if ok else '❌'} Tasa de error < {R.VALIDATION_MAX_ERROR:.0%}: "
+                      f"{errors}/{n} = {res['tasa']:.0%} (IC 95 % de Wilson: {lo:.0%}–{hi:.0%}).")
+    return res
+
+
+def validate_discarded(path: Path = DISCARDED_PATH, report: Path = REPORT_PATH) -> dict:
+    """Pérdida: proporción de pares descartados que sí eran secuelas."""
+    answers = _read_validation(path, ["es_secuela"])
+    done = answers[answers.es_secuela != ""]
+    k, n = int((done.es_secuela == "s").sum()), len(done)
+    lo, hi = wilson(k, n)
+    res = {"revisados": n, "pendientes": int((answers.es_secuela == "").sum()),
+           "secuelas": k, "tasa": k / n if n else float("nan"), "ic95": (lo, hi)}
+    if n:
+        _replace_line(report, "Secuelas reales entre los descartados",
+                      f"- ℹ️ Secuelas reales entre los descartados: {k}/{n} = {res['tasa']:.0%} "
+                      f"(IC 95 % de Wilson: {lo:.0%}–{hi:.0%}).")
     return res
 
 
@@ -355,16 +519,23 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("accion", nargs="?", default="pares", choices=["pares", "validar"])
     ap.add_argument("--force", action="store_true",
-                    help="sobrescribir la muestra de validación aunque ya exista")
+                    help="sobrescribir las muestras de validación aunque ya existan")
     args = ap.parse_args(argv)
 
     if args.accion == "validar":
-        r = validate()
-        print(f"Revisados: {r['revisados']} (pendientes: {r['pendientes']})")
-        if r["revisados"]:
-            lo, hi = r["ic95"]
-            print(f"Errores: {r['errores']}  ->  tasa {r['tasa']:.0%}  (IC 95 %: {lo:.0%}–{hi:.0%})")
-            print(f"Reporte actualizado: {REPORT_PATH.name}")
+        for name, fn, path in [("Muestra principal", validate, VALIDATION_PATH),
+                               ("Descartados", validate_discarded, DISCARDED_PATH)]:
+            if not path.exists():
+                print(f"{name}: falta {path.name}")
+                continue
+            r = fn()
+            print(f"{name}: revisados {r['revisados']} (pendientes: {r['pendientes']})")
+            if r["revisados"]:
+                lo, hi = r["ic95"]
+                what = "no son secuela" if fn is validate else "sí eran secuela"
+                k = r["errores"] if fn is validate else r["secuelas"]
+                print(f"  {k} {what}  ->  {r['tasa']:.0%}  (IC 95 %: {lo:.0%}–{hi:.0%})")
+        print(f"Reporte actualizado: reports/{REPORT_PATH.name}")
         return 0
 
     for p, cmd in [(MOVIES_PATH, "python -m src.ingest.imdb"), (EDGES_PATH, "python -m src.ingest.wikidata")]:
@@ -373,25 +544,33 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     movies, edges = load_movies(), load_edges()
+    if "original_title" not in movies.columns:
+        print("Aviso: imdb_movies.parquet no tiene títulos originales. "
+              "Corré de nuevo `python -m src.ingest.imdb` (no vuelve a descargar).")
     pairs, funnel = build_pairs(movies, edges)
     pairs = apply_rules(pairs)
+    dropped = apply_rules(funnel.pop("descartados"))
     n_sens = int(apply_rules(pairs, R.MIN_VOTES_SENS).principal.sum())
     ref = reference_population(movies, pairs)
 
     DATA_INTERIM.mkdir(parents=True, exist_ok=True)
     pairs.to_parquet(PAIRS_PATH, index=False)
+    dropped.to_parquet(DISCARDED_PARQUET, index=False)
     ref.to_parquet(REF_PATH, index=False)
-    write_report(pairs, funnel, ref, n_sens)
+    write_report(pairs, funnel, ref, n_sens, dropped)
 
-    if VALIDATION_PATH.exists() and not args.force:
-        print(f"{VALIDATION_PATH.name} ya existe; no se sobrescribe (usá --force).")
-    else:
-        validation_sample(pairs).to_csv(VALIDATION_PATH, index=False, encoding="utf-8-sig")
+    for path, make in [(VALIDATION_PATH, lambda: validation_sample(pairs)),
+                       (DISCARDED_PATH, lambda: discarded_sample(dropped))]:
+        if path.exists() and not args.force:
+            print(f"{path.name} ya existe; no se sobrescribe (usá --force).")
+        else:
+            make().to_csv(path, index=False, encoding="utf-8-sig")
 
     n_main = int(pairs.principal.sum())
     print(f"Pares en la muestra principal: {n_main}  "
           f"({'alcanza' if n_main >= R.MIN_PAIRS else 'NO alcanza'} el mínimo de {R.MIN_PAIRS})")
-    print(f"Reporte: reports/{REPORT_PATH.name}   Validación: reports/{VALIDATION_PATH.name}")
+    print(f"Reporte: reports/{REPORT_PATH.name}")
+    print(f"Validación: reports/{VALIDATION_PATH.name} y reports/{DISCARDED_PATH.name}")
     return 0
 
 
