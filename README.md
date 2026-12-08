@@ -172,6 +172,7 @@ Fijadas antes de contar pares. Cada umbral se acompaña de un análisis de sensi
 - **Antigüedad:** la original se estrenó entre 1970 y 2020, para que haya habido tiempo de decidir una secuela.
 - **Tiempo entre partes:** ≤ 10 años en la muestra principal. Las secuelas tardías (*legacy sequels*) se analizan como subgrupo, porque la decisión se tomó con información muy distinta.
 - **Población de referencia para $\mu(X)$:** todas las películas que cumplen los mismos filtros de tipo, votos y año y que no son secuelas (primeras partes y obras únicas).
+- **Validación manual — qué cuenta como secuela.** Una película es secuela de otra si continúa su historia o es una nueva entrega con el mismo protagonista. No cuentan los remakes, reboots, spin-offs centrados en otro personaje, montajes del director ni las entregas de series sin personajes que continúan (por ejemplo, Carry On).
 
 **Anime (AniList)**
 
