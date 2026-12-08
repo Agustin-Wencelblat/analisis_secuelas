@@ -214,6 +214,10 @@ secuelas/
     └── 01_viabilidad.ipynb
 ```
 
+## Desvíos del plan
+
+- **2026-12-07 — Pares de cine dentro de sagas, no de universos.** En Wikidata, "sigue a / seguido por" (P155/P156) también encadena películas que no son secuelas: el orden de un premio (las ganadoras del Goya) y los universos compartidos ordenados por estreno (DC, Star Wars con sus spin-offs). Los pares ahora se arman dentro de sagas: películas del mismo universo que comparten título. La regla se decidió sin mirar las notas. Su costo se mide validando a mano una muestra de los pares descartados (por ejemplo, pierde la saga de James Bond).
+
 ## Cómo reproducir
 
 pip install -r requirements.txt
