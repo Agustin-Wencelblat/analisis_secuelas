@@ -1,6 +1,6 @@
 # Viabilidad: cine (IMDb + Wikidata)
 
-Generado el 2026-12-08 con `python -m src.viability.cine`.
+Generado el 2026-12-09 con `python -m src.viability.cine`.
 Este reporte cuenta datos; no muestra diferencias de nota entre partes.
 
 ## Embudo
@@ -25,7 +25,7 @@ Este reporte cuenta datos; no muestra diferencias de nota entre partes.
 - Pares: **799** en **579** sagas.
 - Pares por saga: mediana 1, máximo 11.
 - Años entre partes: mediana 3, rango 0–10.
-- Sensibilidad: con ≥ 10.000 votos quedan **494** pares.
+- Sensibilidad: con ≥ 10.000 votos quedan **493** pares.
 
 Banderas para revisar (cuántos pares de la muestra principal las tienen):
 
@@ -40,20 +40,20 @@ Banderas para revisar (cuántos pares de la muestra principal las tienen):
 
 ## Población de referencia para $\mu(X)$
 
-- 31.977 películas que cumplen los mismos filtros y no son secuelas; 746 recibieron secuela.
+- 31.978 películas que cumplen los mismos filtros y no son secuelas; 747 recibieron secuela.
 
 ## Criterio de viabilidad
 
 - ✅ ≥ 150 pares en la muestra principal: 799.
-- ⏳ Tasa de error < 10%: pendiente. Completar `reports/validacion_cine.csv` y correr `python -m src.viability.cine validar`.
-- ⏳ Secuelas reales entre los descartados: pendiente. Completar `reports/validacion_cine_descartados.csv` (informativo, no es criterio).
+- ✅ Tasa de error < 10%: 2/30 = 7% (IC 95 % de Wilson: 2%–21%).
+- ℹ️ Secuelas reales entre los descartados: 10/30 = 33% (IC 95 % de Wilson: 19%–51%).
 
 Las sagas más grandes (revisar que no mezclen cosas distintas):
 
 | Primera película | Películas |
 |---|---:|
-| Halloween | 12 |
 | Star Wars: Episode IV - A New Hope | 12 |
+| Halloween | 12 |
 | X-Men | 11 |
 | Star Trek: First Contact | 7 |
 | Carry on Follow That Camel | 7 |
