@@ -147,6 +147,9 @@ def title_key(title) -> tuple[str, frozenset]:
     if not isinstance(title, str) or not title:
         return ("", frozenset())
     s = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
+    # Siglas con puntos: "C.H.U.D." -> "chud", "S.W.A.T." -> "swat"
+    s = re.sub(r"\b(?:[a-z]\.){2,}[a-z]?\.?|\b[a-z]\.[a-z]\b\.?",
+               lambda m: m.group(0).replace(".", ""), s)
     words = []
     for w in re.findall(r"[a-z]+|[0-9]+", s):  # "Alien³" -> "alien", "3"
         if w.isdigit() or _ROMAN.match(w) or w in _STOP or len(w) < 2:

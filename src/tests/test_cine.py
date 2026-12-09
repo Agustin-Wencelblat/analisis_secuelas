@@ -234,3 +234,12 @@ def test_title_key():
     assert cine.title_key("Aliens")[0] == "alien"
     assert cine.title_key("Ágüero: El Regreso")[0] == "aguero"
     assert cine.title_key(None) == ("", frozenset())
+    assert cine.title_key("C.H.U.D.")[0] == "chud"
+    assert cine.title_key("C.H.U.D. II: Bud the Chud")[0] == "chud"
+    assert cine.title_key("S.W.A.T.")[0] == "swat"
+    assert cine.title_key("Dr. No")[0] == "dr"            # "Dr." no es una sigla
+
+
+def test_siglas_forman_saga():
+    pairs, _ = _chain(["C.H.U.D.", "C.H.U.D. II: Bud the Chud"])
+    assert len(pairs) == 1

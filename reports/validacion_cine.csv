@@ -1,31 +1,31 @@
-﻿titulo_1,anio_1,url_1,titulo_2,anio_2,url_2,banderas,es_secuela,orden_ok,tipo_ok,comentario
-Smokey and the Bandit II,1980,https://www.imdb.com/title/tt0081529/,Smokey and the Bandit Part 3,1983,https://www.imdb.com/title/tt0086325/,,,,,
-Star Wars: Episode IV - A New Hope,1977,https://www.imdb.com/title/tt0076759/,Star Wars: Episode V - The Empire Strikes Back,1980,https://www.imdb.com/title/tt0080684/,"ramificada,ciclo",,,,
-The Cannonball Run,1981,https://www.imdb.com/title/tt0082136/,Cannonball Run II,1984,https://www.imdb.com/title/tt0087032/,,,,,
-Poltergeist,1982,https://www.imdb.com/title/tt0084516/,Poltergeist II: The Other Side,1986,https://www.imdb.com/title/tt0091778/,,,,,
-Slumber Party Massacre II,1987,https://www.imdb.com/title/tt0093996/,Slumber Party Massacre III,1990,https://www.imdb.com/title/tt0100639/,,,,,
-Curse of the Pink Panther,1983,https://www.imdb.com/title/tt0085384/,Son of the Pink Panther,1993,https://www.imdb.com/title/tt0108187/,,,,,
-The Philadelphia Experiment,1984,https://www.imdb.com/title/tt0087910/,Philadelphia Experiment II,1993,https://www.imdb.com/title/tt0107819/,,,,,
-Cocoon,1985,https://www.imdb.com/title/tt0088933/,Cocoon: The Return,1988,https://www.imdb.com/title/tt0094890/,,,,,
-Highlander,1986,https://www.imdb.com/title/tt0091203/,Highlander II: The Quickening,1991,https://www.imdb.com/title/tt0102034/,,,,,
-Hellraiser III: Hell on Earth,1992,https://www.imdb.com/title/tt0104409/,Hellraiser: Bloodline,1996,https://www.imdb.com/title/tt0116514/,,,,,
-Wild Orchid,1989,https://www.imdb.com/title/tt0100934/,Wild Orchid II: Two Shades of Blue,1991,https://www.imdb.com/title/tt0105819/,,,,,
-Fortress,1992,https://www.imdb.com/title/tt0106950/,Fortress 2: Re-Entry,2000,https://www.imdb.com/title/tt0179183/,,,,,
-The Flintstones,1994,https://www.imdb.com/title/tt0109813/,The Flintstones in Viva Rock Vegas,2000,https://www.imdb.com/title/tt0158622/,,,,,
-The Santa Clause,1994,https://www.imdb.com/title/tt0111070/,The Santa Clause 2,2002,https://www.imdb.com/title/tt0304669/,,,,,
-Hannibal,2001,https://www.imdb.com/title/tt0212985/,Hannibal Rising,2007,https://www.imdb.com/title/tt0367959/,sin_vinculo_directo,,,,
-Bridget Jones's Baby,2016,https://www.imdb.com/title/tt1473832/,Bridget Jones: Mad About the Boy,2025,https://www.imdb.com/title/tt32063050/,,,,,
-Yossi & Jagger,2002,https://www.imdb.com/title/tt0334754/,Yossi,2012,https://www.imdb.com/title/tt1934269/,,,,,
-Ocean's Twelve,2004,https://www.imdb.com/title/tt0349903/,Ocean's Thirteen,2007,https://www.imdb.com/title/tt0496806/,,,,,
-Open Water,2003,https://www.imdb.com/title/tt0374102/,Open Water 2: Adrift,2006,https://www.imdb.com/title/tt0470055/,,,,,
-Red Cliff,2008,https://www.imdb.com/title/tt0425637/,Red Cliff II,2009,https://www.imdb.com/title/tt1326972/,,,,,
-Captain America: The First Avenger,2011,https://www.imdb.com/title/tt0458339/,The Avengers,2012,https://www.imdb.com/title/tt0848228/,ramificada,,,,
-Fast & Furious,2009,https://www.imdb.com/title/tt1013752/,Fast Five,2011,https://www.imdb.com/title/tt1596343/,,,,,
-Love Is All,2007,https://www.imdb.com/title/tt0468644/,Family Way,2012,https://www.imdb.com/title/tt2226285/,,,,,
-Mamma Mia!,2008,https://www.imdb.com/title/tt0795421/,Mamma Mia! Here We Go Again,2018,https://www.imdb.com/title/tt6911608/,,,,,
-Evil Bong,2006,https://www.imdb.com/title/tt0829424/,Evil Bong 2: King Bong,2009,https://www.imdb.com/title/tt1355627/,,,,,
-Trolls,2016,https://www.imdb.com/title/tt1679335/,Trolls World Tour,2020,https://www.imdb.com/title/tt6587640/,,,,,
-47 Meters Down,2017,https://www.imdb.com/title/tt2932536/,47 Meters Down: Uncaged,2019,https://www.imdb.com/title/tt7329656/,,,,,
-Tiny Times,2013,https://www.imdb.com/title/tt3043630/,Tiny Times 2.0,2013,https://www.imdb.com/title/tt3086582/,mismo_anio,,,,
-High Strung,2016,https://www.imdb.com/title/tt3451230/,High Strung Free Dance,2018,https://www.imdb.com/title/tt6428150/,,,,,
-The Wandering Earth,2019,https://www.imdb.com/title/tt7605074/,The Wandering Earth II,2023,https://www.imdb.com/title/tt13539646/,,,,,
+﻿titulo_1,anio_1,url_1,titulo_2,anio_2,url_2,banderas,es_secuela,es_secuela_estricta,orden_ok,tipo_ok,comentario
+Smokey and the Bandit II,1980,https://www.imdb.com/title/tt0081529/,Smokey and the Bandit Part 3,1983,https://www.imdb.com/title/tt0086325/,,s,s,s,s,Mismo protagonista (Bandit).
+Star Wars: Episode IV - A New Hope,1977,https://www.imdb.com/title/tt0076759/,Star Wars: Episode V - The Empire Strikes Back,1980,https://www.imdb.com/title/tt0080684/,"ramificada,ciclo",s,s,s,s,
+The Cannonball Run,1981,https://www.imdb.com/title/tt0082136/,Cannonball Run II,1984,https://www.imdb.com/title/tt0087032/,,s,s,s,s,Mismo personaje (J.J. McClure) y misma carrera.
+Poltergeist,1982,https://www.imdb.com/title/tt0084516/,Poltergeist II: The Other Side,1986,https://www.imdb.com/title/tt0091778/,,s,s,s,s,Continúa con la familia Freeling.
+Slumber Party Massacre II,1987,https://www.imdb.com/title/tt0093996/,Slumber Party Massacre III,1990,https://www.imdb.com/title/tt0100639/,,s,n,s,s,Secuela solo de nombre: personajes y asesino nuevos.
+Curse of the Pink Panther,1983,https://www.imdb.com/title/tt0085384/,Son of the Pink Panther,1993,https://www.imdb.com/title/tt0108187/,,s,s,s,s,Serie de la Pantera Rosa; vuelve Dreyfus. No hay otra entrega entre 1983 y 1993.
+The Philadelphia Experiment,1984,https://www.imdb.com/title/tt0087910/,Philadelphia Experiment II,1993,https://www.imdb.com/title/tt0107819/,,s,s,s,s,Vuelve David Herdeg. [dudosa: tipo_ok — no sé si tuvo estreno en cines o fue directo a video]
+Cocoon,1985,https://www.imdb.com/title/tt0088933/,Cocoon: The Return,1988,https://www.imdb.com/title/tt0094890/,,s,s,s,s,
+Highlander,1986,https://www.imdb.com/title/tt0091203/,Highlander II: The Quickening,1991,https://www.imdb.com/title/tt0102034/,,s,s,s,s,Vuelve Connor MacLeod.
+Hellraiser III: Hell on Earth,1992,https://www.imdb.com/title/tt0104409/,Hellraiser: Bloodline,1996,https://www.imdb.com/title/tt0116514/,,s,s,s,s,Mismo protagonista (Pinhead).
+Wild Orchid,1989,https://www.imdb.com/title/tt0100934/,Wild Orchid II: Two Shades of Blue,1991,https://www.imdb.com/title/tt0105819/,,s,n,s,s,Secuela solo de nombre: personajes nuevos.
+Fortress,1992,https://www.imdb.com/title/tt0106950/,Fortress 2: Re-Entry,2000,https://www.imdb.com/title/tt0179183/,,s,s,s,s,Vuelve John Brennick.
+The Flintstones,1994,https://www.imdb.com/title/tt0109813/,The Flintstones in Viva Rock Vegas,2000,https://www.imdb.com/title/tt0158622/,,s,s,s,s,Precuela con los mismos personajes (otro elenco).
+The Santa Clause,1994,https://www.imdb.com/title/tt0111070/,The Santa Clause 2,2002,https://www.imdb.com/title/tt0304669/,,s,s,s,s,
+Hannibal,2001,https://www.imdb.com/title/tt0212985/,Hannibal Rising,2007,https://www.imdb.com/title/tt0367959/,sin_vinculo_directo,s,s,n,s,"Mismo protagonista (Lecter), pero Red Dragon (2002) se estrenó entre las dos: la regla del título la dejó en otra saga."
+Bridget Jones's Baby,2016,https://www.imdb.com/title/tt1473832/,Bridget Jones: Mad About the Boy,2025,https://www.imdb.com/title/tt32063050/,,s,s,s,s,
+Yossi & Jagger,2002,https://www.imdb.com/title/tt0334754/,Yossi,2012,https://www.imdb.com/title/tt1934269/,,s,s,s,s,Mismo protagonista. Yossi & Jagger se hizo para la TV israelí y después se estrenó en cines; la cuento como película. [dudosa: tipo_ok]
+Ocean's Twelve,2004,https://www.imdb.com/title/tt0349903/,Ocean's Thirteen,2007,https://www.imdb.com/title/tt0496806/,,s,s,s,s,
+Open Water,2003,https://www.imdb.com/title/tt0374102/,Open Water 2: Adrift,2006,https://www.imdb.com/title/tt0470055/,,s,n,s,s,Secuela solo de nombre: historia y personajes nuevos.
+Red Cliff,2008,https://www.imdb.com/title/tt0425637/,Red Cliff II,2009,https://www.imdb.com/title/tt1326972/,,s,s,s,s,Película en dos partes.
+Captain America: The First Avenger,2011,https://www.imdb.com/title/tt0458339/,The Avengers,2012,https://www.imdb.com/title/tt0848228/,ramificada,n,n,s,s,"Crossover, no secuela de Captain America; la regla del título los unió porque 'The Avengers' está contenido en el otro título."
+Fast & Furious,2009,https://www.imdb.com/title/tt1013752/,Fast Five,2011,https://www.imdb.com/title/tt1596343/,,s,s,s,s,
+Love Is All,2007,https://www.imdb.com/title/tt0468644/,Family Way,2012,https://www.imdb.com/title/tt2226285/,,s,n,s,s,Sucesora con el mismo director y estilo pero personajes nuevos (presentada como secuela). [dudosa: definición]
+Mamma Mia!,2008,https://www.imdb.com/title/tt0795421/,Mamma Mia! Here We Go Again,2018,https://www.imdb.com/title/tt6911608/,,s,s,s,s,
+Evil Bong,2006,https://www.imdb.com/title/tt0829424/,Evil Bong 2: King Bong,2009,https://www.imdb.com/title/tt1355627/,,s,s,s,s,"Mismo personaje. Las dos son de Full Moon, directo a video; IMDb las clasifica como película."
+Trolls,2016,https://www.imdb.com/title/tt1679335/,Trolls World Tour,2020,https://www.imdb.com/title/tt6587640/,,s,s,s,s,
+47 Meters Down,2017,https://www.imdb.com/title/tt2932536/,47 Meters Down: Uncaged,2019,https://www.imdb.com/title/tt7329656/,,s,n,s,s,Secuela solo de nombre: personajes nuevos.
+Tiny Times,2013,https://www.imdb.com/title/tt3043630/,Tiny Times 2.0,2013,https://www.imdb.com/title/tt3086582/,mismo_anio,s,s,s,s,"Estrenadas el mismo año, en junio y agosto."
+High Strung,2016,https://www.imdb.com/title/tt3451230/,High Strung Free Dance,2018,https://www.imdb.com/title/tt6428150/,,s,n,s,s,Elenco mayormente nuevo; solo vuelve el personaje de Jane Seymour.
+The Wandering Earth,2019,https://www.imdb.com/title/tt7605074/,The Wandering Earth II,2023,https://www.imdb.com/title/tt13539646/,,s,s,s,s,Precuela; vuelve Liu Peiqiang.
