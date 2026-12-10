@@ -261,15 +261,14 @@ def write_report(pairs: pd.DataFrame, funnel: dict, ref: pd.DataFrame, n_sens: i
         "Completar `reports/validacion_anime.csv` y correr `python -m src.viability.anime validar`.",
         "- ⏳ Listas de usuarios: pendiente. Correr `python -m src.viability.anime usuarios`.",
         "",
-        "Las franquicias con más pares en la muestra principal (revisar que no mezclen cosas distintas):",
+        "Las franquicias con más pares (revisar que no mezclen cosas distintas):",
         "",
-        "| Primera serie | Pares en la muestra | Pares en total |",
-        "|---|---:|---:|",
+        "| Primera serie | Pares |",
+        "|---|---:|",
     ]
-    total = p.groupby("franquicia").size()
-    big = (main.groupby("franquicia").agg(n=("id_1", "size"), primera=("titulo_1", "first"))
+    big = (p.groupby("franquicia").agg(n=("id_1", "size"), primera=("titulo_1", "first"))
            .sort_values("n", ascending=False).head(15))
-    lines += [f"| {r.primera} | {r.n} | {total[r.Index]} |" for r in big.itertuples()]
+    lines += [f"| {r.primera} | {r.n} |" for r in big.itertuples()]
     text = "\n".join(lines) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")

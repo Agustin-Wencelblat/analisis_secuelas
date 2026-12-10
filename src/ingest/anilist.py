@@ -4,12 +4,14 @@ Uso (desde la raíz del repo):
     python -m src.ingest.anilist                   # catálogo completo (unos 20-25 min la primera vez)
     python -m src.ingest.anilist --force           # vuelve a bajar todo, ignorando la caché
     python -m src.ingest.anilist --por-pagina 25   # si AniList se queja de la complejidad de la consulta
+    python -m src.ingest.anilist estadisticas      # distribuciones de puntaje de las obras de los pares
 
 Salidas:
     data/cache/anilist/catalogo/*.json             una respuesta por página (permite retomar)
     data/interim/anilist_media.parquet             una fila por anime
     data/interim/anilist_relaciones.parquet        una fila por relación (de -> a, tipo)
     data/raw/anilist/_descarga.json                fecha de la descarga
+    data/interim/anilist_estadisticas.parquet      distribución de puntajes y estados por obra
 
 El límite de AniList es de 30 pedidos por minuto mientras la API esté
 degradada (https://docs.anilist.co/guide/rate-limiting). El cliente espera
@@ -90,7 +92,13 @@ class AniListClient:
         return self.cache_dir / f"{key}.json"
 
     def query(self, query: str, variables: dict | None = None, use_cache: bool = True,
-              cache_path: Path | None = None) -> dict:
+              cache_path: Path | None = None, allow_partial: bool = False) -> dict:
+        """Hace la consulta y devuelve `data`.
+
+        Con `allow_partial`, si la respuesta trae `data` aunque tenga errores
+        (por ejemplo, una consulta con alias donde algunos usuarios no existen),
+        se devuelve lo que vino en vez de fallar.
+        """
         variables = variables or {}
         path = cache_path or self._cache_path(query, variables)
         if use_cache and path is not None and path.exists():
@@ -106,8 +114,13 @@ class AniListClient:
             self.n_requests += 1
             status, headers, body = self.transport(payload)
 
-            if status == 200:
-                data = json.loads(body)
+            if status == 200 or (allow_partial and status in (400, 404)):
+                try:
+                    data = json.loads(body)
+                except ValueError:
+                    raise AniListError(status, body[:200])
+                if allow_partial and isinstance(data.get("data"), dict):
+                    return data["data"]
                 if data.get("errors") and not data.get("data"):
                     err = data["errors"][0]
                     raise AniListError(err.get("status", 200), err.get("message", str(err)))
@@ -274,6 +287,57 @@ def catalog_to_frames(media: list[dict]) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 # ---------------------------------------------------------------------------
+# Distribuciones de puntaje y de estado por obra
+# ---------------------------------------------------------------------------
+
+STATS_QUERY = """
+query ($ids: [Int]) {
+  Page(page: 1, perPage: 50) {
+    media(id_in: $ids, type: ANIME) {
+      id
+      stats {
+        scoreDistribution { score amount }
+        statusDistribution { status amount }
+      }
+    }
+  }
+}
+"""
+STATS_PATH = DATA_INTERIM / "anilist_estadisticas.parquet"
+
+
+def stats_to_row(m: dict) -> dict:
+    """Resume las distribuciones de una obra.
+
+    AniList agrupa los puntajes de a 10 (10, 20, ..., 100), así que la media y
+    el desvío salen de esos grupos: son aproximados, no exactos.
+    """
+    stats = m.get("stats") or {}
+    sd = [(x["score"], x["amount"]) for x in (stats.get("scoreDistribution") or []) if x.get("amount")]
+    st = {x["status"]: x["amount"] for x in (stats.get("statusDistribution") or [])}
+    n = sum(a for _, a in sd)
+    mean = sum(s * a for s, a in sd) / n if n else None
+    var = sum(a * (s - mean) ** 2 for s, a in sd) / n if n else None
+    row = {"id": m["id"], "n_puntajes": n, "media_dist": mean,
+           "de_dist": var ** 0.5 if var is not None else None}
+    for status in ["COMPLETED", "DROPPED", "CURRENT", "PAUSED", "PLANNING", "REPEATING"]:
+        row[f"estado_{status.lower()}"] = st.get(status, 0)
+    for score in range(10, 101, 10):
+        row[f"dist_{score}"] = dict(sd).get(score, 0)
+    return row
+
+
+def download_stats(client: AniListClient, ids: list[int]) -> pd.DataFrame:
+    rows = []
+    ids = sorted(set(int(i) for i in ids))
+    for k in range(0, len(ids), 50):
+        chunk = ids[k:k + 50]
+        data = client.query(STATS_QUERY, {"ids": chunk})
+        rows += [stats_to_row(m) for m in data["Page"]["media"]]
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
 # Usuarios
 # ---------------------------------------------------------------------------
 
@@ -338,11 +402,27 @@ def fetch_user_list(client: AniListClient, user_id: int) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("accion", nargs="?", default="catalogo", choices=["catalogo", "estadisticas"],
+                    help="catalogo (por defecto) o estadisticas (distribuciones de puntaje de las obras de los pares)")
     ap.add_argument("--force", action="store_true", help="ignorar la caché y bajar todo de nuevo")
     ap.add_argument("--por-pagina", type=int, default=50, help="anime por pedido (máx. 50)")
     args = ap.parse_args(argv)
 
     client = AniListClient()
+    if args.accion == "estadisticas":
+        pairs_path = DATA_INTERIM / "anime_pares.parquet"
+        if not pairs_path.exists():
+            print("Falta anime_pares.parquet. Corré primero: python -m src.viability.anime")
+            return 1
+        pairs = pd.read_parquet(pairs_path)
+        ids = list(pairs.id_1) + list(pairs.id_2)
+        print(f"Bajando distribuciones de puntaje de {len(set(ids)):,} obras...")
+        df = download_stats(client, ids)
+        df.to_parquet(STATS_PATH, index=False)
+        print(f"  {len(df):,} obras ({client.n_requests} pedidos, {client.n_cached} desde la caché) "
+              f"-> {STATS_PATH.name}")
+        return 0
+
     print(f"Bajando el catálogo de anime de AniList ({A.REQUESTS_PER_MINUTE} pedidos/min).")
     print("Se baja año por año. La primera vez tarda unos 20-25 minutos; si se corta, volvé a correrlo y retoma.")
     try:

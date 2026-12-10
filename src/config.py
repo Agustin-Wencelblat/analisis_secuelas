@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 DATA_RAW = ROOT / "data" / "raw"
 DATA_INTERIM = ROOT / "data" / "interim"
+DATA_PROCESSED = ROOT / "data" / "processed"
 REPORTS = ROOT / "reports"
 
 # Identificación ante las APIs públicas (Wikidata pide un User-Agent con contacto).
@@ -50,3 +51,11 @@ class AnimeRules:
     NIGHT_HOURS = 8
     MIN_USERS_PER_SAGA = 100        # usuarios esperados con las dos partes puntuadas
     MIN_SAGAS_WITH_USERS = 20
+
+
+class UserRules:
+    """Descarga de listas de usuarios de AniList (Fase 1)."""
+    SCREEN_BATCH = 50        # IDs que se consultan juntos en un pedido (con alias)
+    MIN_ANIME = 10           # entradas mínimas en la lista para bajarla
+    TARGET_USERS = 20_000    # usuarios con lista bajada al que se apunta
+    SEED = 2026
