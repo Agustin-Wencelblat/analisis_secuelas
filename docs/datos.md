@@ -76,7 +76,7 @@ Columnas: `id`, `titulo`, `titulo_en`, `anio`, `decada`, `nota`, `nota_media`, `
 
 ### `anime_usuarios.parquet`
 
-Una fila por (usuario, par) para cada usuario de la muestra que puntuó la parte 1. Los usuarios se eligen al azar entre las cuentas de AniList con ≥ 10 anime y algún puntaje (ver `src/ingest/anilist_usuarios.py`).
+Una fila por (usuario, par) para cada usuario de la muestra que puntuó la parte 1. Los usuarios se eligen al azar por ID entre todas las cuentas de AniList; se excluyen los que probablemente usan la escala de 3 caritas (ver `src/ingest/anilist_usuarios.py`).
 
 | Columna | Descripción |
 |---|---|
@@ -85,8 +85,7 @@ Una fila por (usuario, par) para cada usuario de la muestra que puntuó la parte
 | `r_1` | Puntaje del usuario a la parte 1 (0-100): $R_{u1}$ |
 | `estado_1` | Estado de la parte 1 en su lista: `F` terminada, `D` abandonada, `C` viendo, `P` en pausa, `R` repitiendo |
 | `r_2` | Puntaje a la parte 2 (0-100), o vacío si no la puntuó: $R_{u2}$ |
-| `estado_2` | Estado de la parte 2 (`L` = pendiente), o vacío si no la tiene en la lista |
-| `formato_puntaje` | Escala que usa el usuario (AniList la normaliza a 0-100) |
+| `estado_2` | Estado de la parte 2, o vacío si no la tiene en la lista (o solo como pendiente: esas entradas no se descargan) |
 
 ### `anime_usuarios_resumen.parquet`
 

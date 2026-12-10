@@ -25,7 +25,7 @@ import pandas as pd
 
 from src.config import DATA_INTERIM, DATA_PROCESSED, REPORTS
 from src.ingest.anilist import MEDIA_PATH, STATS_PATH
-from src.ingest.anilist_usuarios import LISTS_PATH, _read_jsonl
+from src.ingest.anilist_usuarios import read_lists
 
 PAIRS_IN = DATA_INTERIM / "anime_pares.parquet"
 REF_IN = DATA_INTERIM / "anime_referencia.parquet"
@@ -101,13 +101,15 @@ def build_users(lists: list[dict], pairs: pd.DataFrame) -> pd.DataFrame:
     """Una fila por (usuario, par) para cada usuario que puntuó la parte 1.
 
     r_1 y r_2 están en escala 0-100 (AniList normaliza todas las escalas).
-    r_2 es NaN si el usuario no puntuó la parte 2 (no la vio, la tiene
-    pendiente o no le puso nota); estado_2 dice cuál de esos casos es.
+    r_2 es NaN si el usuario no puntuó la parte 2: estado_2 vacío si no la
+    tiene en la lista (o solo como pendiente, que no se descarga), o el estado
+    si la tiene sin puntaje. Se excluyen los usuarios con probable escala de 3
+    puntos.
     """
     by_first = {int(r.id_1): (int(r.id_2), r.franquicia, r.grupo) for r in pairs.itertuples()}
     rows = []
     for u in lists:
-        if not u.get("ok"):
+        if not u.get("ok") or u.get("probable_3"):
             continue
         entries = {int(mid): (st, sc) for mid, st, sc in u.get("entradas", [])}
         for mid, (st1, sc1) in entries.items():
@@ -117,10 +119,9 @@ def build_users(lists: list[dict], pairs: pd.DataFrame) -> pd.DataFrame:
             st2, sc2 = entries.get(id2, (None, 0))
             rows.append({"usuario": u["id"], "franquicia": franq, "grupo": grupo,
                          "id_1": mid, "id_2": id2, "r_1": float(sc1), "estado_1": st1,
-                         "r_2": float(sc2) if sc2 else np.nan, "estado_2": st2,
-                         "formato_puntaje": u.get("formato")})
+                         "r_2": float(sc2) if sc2 else np.nan, "estado_2": st2})
     df = pd.DataFrame(rows, columns=["usuario", "franquicia", "grupo", "id_1", "id_2", "r_1",
-                                     "estado_1", "r_2", "estado_2", "formato_puntaje"])
+                                     "estado_1", "r_2", "estado_2"])
     return df.astype({"usuario": "int64", "franquicia": "int64", "id_1": "int64", "id_2": "int64",
                       "r_1": "float64", "r_2": "float64"})
 
@@ -151,7 +152,7 @@ def write_report(summary: pd.DataFrame, users: pd.DataFrame, n_lists: int,
         f"Generado el {date.today().isoformat()} con `python -m src.build.anime`.",
         "Este reporte describe la cobertura de la muestra de usuarios; no muestra diferencias de nota entre partes.",
         "",
-        f"- Listas de usuarios usadas: {n_lists:,}".replace(",", "."),
+        f"- Usuarios usados (sin la probable escala de 3 puntos): {n_lists:,}".replace(",", "."),
         f"- Filas usuario-par: {len(users):,}".replace(",", "."),
         "",
         "## Cobertura de la muestra principal",
@@ -199,10 +200,10 @@ def main(argv: list[str] | None = None) -> int:
 
     pairs = build_pairs(pairs_in, media, stats)
     reference = build_reference(ref_in, stats)
-    lists = _read_jsonl(LISTS_PATH)
-    n_lists = sum(1 for u in lists if u.get("ok"))
+    lists = read_lists()
+    n_lists = sum(1 for u in lists if u.get("ok") and not u.get("probable_3"))
     if not n_lists:
-        print("Aviso: todavía no hay listas de usuarios. Corré: python -m src.ingest.anilist_usuarios")
+        print("Aviso: todavía no hay usuarios. Corré: python -m src.ingest.anilist_usuarios")
     users = build_users(lists, pairs)
     summary = summarize_users(users, pairs)
 

@@ -1,4 +1,4 @@
-"""Descarga de listas de usuarios de AniList, muestreados al azar por ID.
+"""Descarga de puntajes de usuarios de AniList, muestreados al azar por ID.
 
 Uso (desde la raíz del repo, después de `python -m src.viability.anime`):
     python -m src.ingest.anilist_usuarios --horas 0.25    # prueba corta (~15 min) para ver el rendimiento
@@ -14,23 +14,31 @@ quienes puntuaron la parte 1 dentro de la muestra son una muestra al azar de
 todos los que la puntuaron, que es lo que necesita la corrección dentro del
 usuario.
 
-1. Se estima el ID de usuario más alto (unos 40 pedidos, una sola vez).
-2. Se consultan IDs al azar de a 50 por pedido (con alias de GraphQL): si la
-   cuenta existe, cuántos anime tiene en la lista, su puntaje medio y su
-   escala de puntaje.
-3. Se baja la lista completa solo de las cuentas elegibles: al menos 10 anime,
-   algún puntaje cargado y escala distinta de la de 3 puntos.
-4. De cada lista se guardan solo las entradas de las obras que forman algún
-   par (data/interim/anime_pares.parquet), más las estadísticas generales del
-   usuario.
+1. Se estima el ID de usuario más alto (unos 20 pedidos, una sola vez).
+2. Se toman lotes de 50 IDs al azar y, con una sola consulta paginada
+   (`mediaList` con `userId_in` y `mediaId_in`), se piden sus entradas de
+   lista, pero solo de las obras que forman pares en la muestra principal o
+   en las continuaciones programadas. Se excluyen las entradas "pendiente"
+   (PLANNING), que no tienen puntaje.
+3. Los IDs que no existen, las listas privadas y los usuarios sin ninguna de
+   esas obras simplemente no devuelven entradas, sin costo extra.
 
-Todo se escribe línea por línea, así que se puede cortar con Ctrl+C y volver a
-correr: retoma desde donde quedó, sin repetir usuarios.
+AniList cuenta cada campo raíz de una consulta como un pedido, así que no se
+pueden consultar usuarios de a muchos con alias; una consulta paginada de
+`mediaList` sí cuenta como uno.
+
+La escala de puntaje de cada usuario no viene en estas entradas. Los puntajes
+llegan normalizados a 0-100; la escala de 3 caritas se normaliza a 35, 60 y
+85, así que se marca como probable escala de 3 puntos a quien tiene ≥ 3
+puntajes y todos en ese conjunto.
+
+Todo se escribe por lote, así que se puede cortar con Ctrl+C y volver a
+correr: retoma desde donde quedó, sin repetir IDs.
 
 Salidas (no versionadas, en data/raw/anilist/usuarios/):
     id_maximo.json      ID máximo estimado
-    filtrados.jsonl     una línea por ID consultado
-    listas.jsonl        una línea por usuario elegible (con sus entradas o el motivo del fallo)
+    lotes.jsonl         una línea por lote: IDs consultados, pedidos y entradas
+    listas.jsonl        una línea por usuario con alguna entrada: sus entradas de obras de pares
 Y el reporte reports/descarga_usuarios.md.
 """
 
@@ -41,61 +49,98 @@ import json
 import random
 import sys
 import time
+from collections import defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pandas as pd
 
 from src.config import DATA_INTERIM, DATA_RAW, REPORTS, UserRules as U
-from src.ingest.anilist import AniListClient, AniListError, fetch_user_list
+from src.ingest.anilist import AniListClient, AniListError
 
 STATE_DIR = DATA_RAW / "anilist" / "usuarios"
 MAXID_PATH = STATE_DIR / "id_maximo.json"
-SCREENED_PATH = STATE_DIR / "filtrados.jsonl"
+BATCHES_PATH = STATE_DIR / "lotes.jsonl"
 LISTS_PATH = STATE_DIR / "listas.jsonl"
 REPORT_PATH = REPORTS / "descarga_usuarios.md"
 PAIRS_PATH = DATA_INTERIM / "anime_pares.parquet"
 
 PROBE_WINDOW = 5_000
+MAX_RESULTS = 5_000                  # AniList no deja pasar de 5.000 resultados por consulta
+POINT_3_SCORES = {35, 60, 85}
 
 STATUS_CODES = {"CURRENT": "C", "COMPLETED": "F", "DROPPED": "D", "PAUSED": "P",
                 "PLANNING": "L", "REPEATING": "R"}
 
+ENTRIES_QUERY = """
+query ($users: [Int], $media: [Int], $page: Int) {
+  Page(page: $page, perPage: 50) {
+    pageInfo { hasNextPage }
+    mediaList(userId_in: $users, mediaId_in: $media, type: ANIME, status_not_in: [PLANNING]) {
+      userId mediaId status score(format: POINT_100)
+    }
+  }
+}
+"""
+
+PROBE_QUERY = """
+query ($users: [Int]) {
+  Page(page: 1, perPage: 1) {
+    mediaList(userId_in: $users, type: ANIME) { userId }
+  }
+}
+"""
+
+
+class _TooDeep(Exception):
+    pass
+
 
 # ---------------------------------------------------------------------------
-# Filtro de IDs
+# Entradas por lote de usuarios
 # ---------------------------------------------------------------------------
 
-def screening_query(ids: list[int]) -> str:
-    fields = ("id statistics { anime { count meanScore standardDeviation } } "
-              "mediaListOptions { scoreFormat }")
-    body = "\n".join(f"  u{i}: User(id: {i}) {{ {fields} }}" for i in ids)
-    return "query {\n" + body + "\n}"
+def fetch_entries(client: AniListClient, users: list[int], media: list[int]) -> tuple[list[dict], int]:
+    """Entradas de los usuarios para las obras dadas. Devuelve (entradas, pedidos)."""
+    before, page, out, seen = client.n_requests, 1, [], set()
+    while True:
+        if page * 50 > MAX_RESULTS:
+            raise _TooDeep()
+        data = client.query(ENTRIES_QUERY, {"users": users, "media": media, "page": page}, use_cache=False)
+        for e in data["Page"]["mediaList"]:
+            key = (e["userId"], e["mediaId"])
+            if key not in seen:
+                seen.add(key)
+                out.append(e)
+        if not data["Page"]["pageInfo"]["hasNextPage"]:
+            return out, client.n_requests - before
+        page += 1
 
 
-def screen(client: AniListClient, ids: list[int]) -> list[dict]:
-    """Consulta un lote de IDs. Las cuentas que no existen vuelven como null."""
-    data = client.query(screening_query(ids), use_cache=False, allow_partial=True)
-    out = []
-    for i in ids:
-        u = data.get(f"u{i}")
-        if not u:
-            out.append({"id": i, "existe": False})
-            continue
-        st = ((u.get("statistics") or {}).get("anime") or {})
-        out.append({
-            "id": i, "existe": True,
-            "anime": st.get("count") or 0,
-            "media": st.get("meanScore") or 0,
-            "de": st.get("standardDeviation") or 0,
-            "formato": (u.get("mediaListOptions") or {}).get("scoreFormat"),
-        })
-    return out
+def fetch_batch(client: AniListClient, users: list[int], media: list[int]) -> tuple[list[dict], int]:
+    """Como `fetch_entries`, pero si el lote pasa de 5.000 entradas lo parte en dos."""
+    try:
+        return fetch_entries(client, users, media)
+    except _TooDeep:
+        if len(users) == 1:
+            raise RuntimeError(f"El usuario {users[0]} tiene más de {MAX_RESULTS} entradas de pares.")
+        half = len(users) // 2
+        a, ra = fetch_batch(client, users[:half], media)
+        b, rb = fetch_batch(client, users[half:], media)
+        return a + b, ra + rb
 
 
-def eligible(r: dict) -> bool:
-    return (r.get("existe") and r.get("anime", 0) >= U.MIN_ANIME and r.get("media", 0) > 0
-            and r.get("formato") != "POINT_3")
+def probable_point3(entries: list[list]) -> bool:
+    scores = [sc for _, _, sc in entries if sc]
+    return len(scores) >= 3 and set(scores) <= POINT_3_SCORES
+
+
+def group_by_user(entries: list[dict]) -> dict[int, list[list]]:
+    by_user = defaultdict(list)
+    for e in entries:
+        by_user[e["userId"]].append([e["mediaId"], STATUS_CODES.get(e.get("status"), "?"),
+                                     e.get("score") or 0])
+    return by_user
 
 
 # ---------------------------------------------------------------------------
@@ -104,14 +149,12 @@ def eligible(r: dict) -> bool:
 
 def _window_has_users(client: AniListClient, lo: int, rng: random.Random, k: int = 100) -> bool:
     ids = rng.sample(range(lo, lo + PROBE_WINDOW), k)
-    for j in range(0, k, U.SCREEN_BATCH):
-        if any(r["existe"] for r in screen(client, ids[j:j + U.SCREEN_BATCH])):
-            return True
-    return False
+    data = client.query(PROBE_QUERY, {"users": ids}, use_cache=False, allow_partial=True)
+    return bool(((data or {}).get("Page") or {}).get("mediaList"))
 
 
 def estimate_max_id(client: AniListClient, rng: random.Random, start: int = 1_000_000) -> int:
-    """Busca el último tramo de 5.000 IDs donde todavía hay cuentas.
+    """Busca el último tramo de 5.000 IDs donde todavía hay cuentas con algo en su lista.
 
     Primero baja hasta encontrar un tramo con usuarios, después duplica hasta
     uno vacío, y busca el borde por bisección. Es aproximado: si se queda
@@ -159,59 +202,60 @@ def _append(path: Path, rows: list[dict]) -> None:
         f.flush()
 
 
-def compact_list(user: dict, keep: set[int]) -> list[list]:
-    """Entradas de la lista que importan: [mediaId, estado, puntaje 0-100]."""
-    return [[mid, STATUS_CODES.get(e.get("status"), "?"), e.get("score") or 0]
-            for mid, e in user["entries"].items() if mid in keep]
+def read_lists(state_dir: Path = STATE_DIR) -> list[dict]:
+    """Listas guardadas, sin duplicados (si un lote se repitió tras un corte, queda la última)."""
+    by_id = {}
+    for r in _read_jsonl(state_dir / "listas.jsonl"):
+        by_id[r["id"]] = r
+    return list(by_id.values())
 
 
 # ---------------------------------------------------------------------------
 # Descarga
 # ---------------------------------------------------------------------------
 
-def run(client: AniListClient, keep: set[int], hours: float, target: int, max_id: int,
-        state_dir: Path = STATE_DIR, seed: int = U.SEED, clock=time.monotonic) -> dict:
-    screened_path, lists_path = state_dir / "filtrados.jsonl", state_dir / "listas.jsonl"
-    screened = {r["id"]: r for r in _read_jsonl(screened_path)}
-    done = {r["id"] for r in _read_jsonl(lists_path)}
-    n_ok = sum(1 for r in _read_jsonl(lists_path) if r.get("ok"))
-    queue = [i for i, r in screened.items() if eligible(r) and i not in done]
-    rng = random.Random(seed + len(screened))
+def run(client: AniListClient, media: list[int], hours: float, target: int, max_id: int,
+        state_dir: Path = STATE_DIR, seed: int = U.SEED, batch_size: int = U.USER_BATCH,
+        clock=time.monotonic) -> dict:
+    """Consulta lotes de IDs al azar hasta llegar al objetivo de usuarios con
+    entradas o al límite de horas. El lote se registra en lotes.jsonl recién
+    al final, así que un lote cortado a la mitad se repite entero."""
+    batches_path, lists_path = state_dir / "lotes.jsonl", state_dir / "listas.jsonl"
+    queried = {i for b in _read_jsonl(batches_path) for i in b["ids"]}
+    n_users = len(read_lists(state_dir))
+    rng = random.Random(seed + len(queried))
     deadline = clock() + hours * 3600
-    t0, start_ok, last_print = clock(), n_ok, n_ok
+    t0, start_users, last_print = clock(), n_users, n_users
 
     try:
-        while n_ok < target and clock() < deadline:
-            if not queue:
-                batch = []
-                while len(batch) < U.SCREEN_BATCH:
-                    i = rng.randint(1, max_id)
-                    if i not in screened and i not in batch:
-                        batch.append(i)
-                rows = screen(client, batch)
-                _append(screened_path, rows)
-                for r in rows:
-                    screened[r["id"]] = r
-                queue += [r["id"] for r in rows if eligible(r)]
-                continue
-            uid = queue.pop(0)
+        while n_users < target and clock() < deadline:
+            ids = []
+            while len(ids) < batch_size:
+                i = rng.randint(1, max_id)
+                if i not in queried and i not in ids:
+                    ids.append(i)
             try:
-                u = fetch_user_list(client, uid)
-                row = {"id": uid, "ok": True, "formato": u["score_format"], "pedidos": u["requests"],
-                       "n_entradas": len(u["entries"]), "entradas": compact_list(u, keep),
-                       "fecha": datetime.now(timezone.utc).date().isoformat()}
-                n_ok += 1
+                entries, cost = fetch_batch(client, ids, media)
             except AniListError as e:
-                row = {"id": uid, "ok": False, "error": f"{e.status}: {e.message}"[:200]}
-            _append(lists_path, [row])
-            if n_ok - last_print >= 100:
-                last_print = n_ok
+                print(f"  lote fallido ({e}); se reintenta con otros IDs")
+                continue
+            by_user = group_by_user(entries)
+            today = datetime.now(timezone.utc).date().isoformat()
+            _append(lists_path, [{"id": u, "ok": True, "entradas": es, "probable_3": probable_point3(es),
+                                  "fecha": today} for u, es in by_user.items()])
+            _append(batches_path, [{"ids": ids, "pedidos": cost, "entradas": len(entries),
+                                    "usuarios": len(by_user), "fecha": today}])
+            queried.update(ids)
+            n_users += len(by_user)
+            if n_users - last_print >= 200:
+                last_print = n_users
                 elapsed = (clock() - t0) / 3600
-                rate = (n_ok - start_ok) / elapsed if elapsed > 0 else 0
-                print(f"  {n_ok:,} listas ({rate:,.0f} por hora, {client.n_requests:,} pedidos en esta corrida)")
+                rate = (n_users - start_users) / elapsed if elapsed > 0 else 0
+                print(f"  {n_users:,} usuarios con entradas ({rate:,.0f} por hora; "
+                      f"{len(queried):,} IDs consultados)")
     except KeyboardInterrupt:
         print("\nCortado a mano. Lo bajado quedó guardado; volvé a correrlo para seguir.")
-    return {"listas_ok": n_ok, "nuevas": n_ok - start_ok, "horas": (clock() - t0) / 3600,
+    return {"usuarios": n_users, "nuevos": n_users - start_users, "horas": (clock() - t0) / 3600,
             "pedidos": client.n_requests}
 
 
@@ -220,47 +264,44 @@ def run(client: AniListClient, keep: set[int], hours: float, target: int, max_id
 # ---------------------------------------------------------------------------
 
 def summarize(state_dir: Path = STATE_DIR) -> dict:
-    screened = _read_jsonl(state_dir / "filtrados.jsonl")
-    lists = _read_jsonl(state_dir / "listas.jsonl")
-    n = len(screened)
-    exist = sum(1 for r in screened if r.get("existe"))
-    elig = sum(1 for r in screened if eligible(r))
-    ok = [r for r in lists if r.get("ok")]
-    failed = [r for r in lists if not r.get("ok")]
-    fmts = pd.Series([r.get("formato") for r in ok]).value_counts().to_dict() if ok else {}
+    batches = _read_jsonl(state_dir / "lotes.jsonl")
+    lists = read_lists(state_dir)
+    n_ids = sum(len(b["ids"]) for b in batches)
+    requests = sum(b["pedidos"] for b in batches)
+    n_entries = sum(len(u["entradas"]) for u in lists)
+    scored = sum(1 for u in lists if any(sc for _, _, sc in u["entradas"]))
     return {
-        "ids_consultados": n, "existen": exist, "elegibles": elig,
-        "listas_ok": len(ok), "listas_fallidas": len(failed),
-        "pedidos_por_lista": (sum(r.get("pedidos", 0) for r in ok) / len(ok)) if ok else float("nan"),
-        "con_alguna_obra_de_pares": sum(1 for r in ok if r.get("entradas")),
-        "formatos": fmts,
-        "dias": sorted({r.get("fecha") for r in ok if r.get("fecha")}),
+        "ids_consultados": n_ids, "lotes": len(batches), "pedidos": requests,
+        "usuarios": len(lists), "usuarios_con_puntajes": scored,
+        "probable_3": sum(1 for u in lists if u.get("probable_3")),
+        "entradas": n_entries,
+        "usuarios_por_pedido": len(lists) / requests if requests else float("nan"),
+        "dias": sorted({b.get("fecha") for b in batches if b.get("fecha")}),
     }
 
 
-def write_report(s: dict, max_id: int, path: Path = REPORT_PATH) -> str:
-    def pct(a, b):
-        return f"{a / b:.0%}" if b else "—"
+def write_report(s: dict, max_id: int, rpm: int, path: Path = REPORT_PATH) -> str:
+    def f(n):
+        return f"{n:,}".replace(",", ".")
+    per_hour = s["usuarios_por_pedido"] * rpm * 60 if s["pedidos"] else float("nan")
     lines = [
-        "# Descarga de listas de usuarios (AniList)",
+        "# Descarga de puntajes de usuarios (AniList)",
         "",
         f"Actualizado el {date.today().isoformat()} con `python -m src.ingest.anilist_usuarios`.",
         "",
-        f"- ID máximo estimado: {max_id:,}".replace(",", "."),
-        f"- IDs consultados al azar: {s['ids_consultados']:,}".replace(",", "."),
-        f"- Cuentas que existen: {s['existen']:,} ({pct(s['existen'], s['ids_consultados'])})".replace(",", "."),
-        f"- Elegibles (≥ {U.MIN_ANIME} anime, con puntajes, escala distinta de 3 puntos): "
-        f"{s['elegibles']:,} ({pct(s['elegibles'], s['existen'])} de las que existen)".replace(",", "."),
-        f"- Listas bajadas: **{s['listas_ok']:,}**".replace(",", ".")
-        + f" (fallidas, casi siempre privadas: {s['listas_fallidas']})",
-        f"- Con al menos una obra de algún par: {s['con_alguna_obra_de_pares']:,}".replace(",", "."),
-        f"- Pedidos por lista: {s['pedidos_por_lista']:.2f}",
-        f"- Escalas de puntaje: " + ", ".join(f"{k} {v}" for k, v in s["formatos"].items()),
+        f"- ID máximo estimado: {f(max_id)}",
+        f"- IDs consultados al azar: {f(s['ids_consultados'])}, en {f(s['lotes'])} lotes y {f(s['pedidos'])} pedidos",
+        f"- Usuarios con alguna entrada de obras de pares: **{f(s['usuarios'])}** "
+        f"({s['usuarios'] / s['ids_consultados']:.1%} de los IDs consultados)" if s["ids_consultados"] else
+        "- Usuarios con alguna entrada de obras de pares: 0",
+        f"- … con algún puntaje: {f(s['usuarios_con_puntajes'])}; probable escala de 3 puntos (se excluyen): {s['probable_3']}",
+        f"- Entradas guardadas: {f(s['entradas'])}",
+        f"- Rendimiento: {s['usuarios_por_pedido']:.2f} usuarios por pedido, unos **{f(int(per_hour)) if per_hour == per_hour else '—'} por hora** "
+        f"al límite de {rpm} pedidos por minuto",
         f"- Días de descarga: {', '.join(s['dias']) if s['dias'] else '—'}",
         "",
-        "El universo es el de las cuentas de AniList con al menos "
-        f"{U.MIN_ANIME} anime y algún puntaje: los usuarios se eligen al azar por ID, "
-        "no a partir de las listas de cada serie.",
+        "Los usuarios se eligen al azar por ID entre todas las cuentas de AniList; "
+        "de cada uno se guardan solo las entradas de las obras que forman pares (sin las pendientes).",
     ]
     text = "\n".join(lines) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -270,10 +311,17 @@ def write_report(s: dict, max_id: int, path: Path = REPORT_PATH) -> str:
 
 # ---------------------------------------------------------------------------
 
+def pair_media(pairs: pd.DataFrame) -> list[int]:
+    """Obras de los pares de la muestra principal y de las continuaciones programadas."""
+    p = pairs[pairs.principal | pairs.programada]
+    return sorted(set(int(i) for i in p.id_1) | set(int(i) for i in p.id_2))
+
+
 def main(argv: list[str] | None = None) -> int:
+    from src.config import AnimeRules as A
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--horas", type=float, default=8.0, help="cuánto tiempo correr como máximo")
-    ap.add_argument("--objetivo", type=int, default=U.TARGET_USERS, help="listas a bajar en total")
+    ap.add_argument("--objetivo", type=int, default=U.TARGET_USERS, help="usuarios con entradas a juntar en total")
     ap.add_argument("--id-maximo", type=int, default=None, help="usar este ID máximo en vez de estimarlo")
     ap.add_argument("--resumen", action="store_true", help="solo rehacer el reporte")
     args = ap.parse_args(argv)
@@ -281,30 +329,28 @@ def main(argv: list[str] | None = None) -> int:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     if args.resumen:
         max_id = json.loads(MAXID_PATH.read_text())["id_maximo"] if MAXID_PATH.exists() else 0
-        print(write_report(summarize(), max_id))
+        print(write_report(summarize(), max_id, A.REQUESTS_PER_MINUTE))
         return 0
     if not PAIRS_PATH.exists():
         print("Falta anime_pares.parquet. Corré primero: python -m src.viability.anime")
         return 1
-    pairs = pd.read_parquet(PAIRS_PATH)
-    keep = set(int(i) for i in pairs.id_1) | set(int(i) for i in pairs.id_2)
+    media = pair_media(pd.read_parquet(PAIRS_PATH))
 
-    client = AniListClient(cache_dir=None)   # las listas completas no se guardan crudas
+    client = AniListClient(cache_dir=None)
     if args.id_maximo:
         max_id = args.id_maximo
     elif MAXID_PATH.exists():
         max_id = json.loads(MAXID_PATH.read_text())["id_maximo"]
     else:
-        print("Estimando el ID máximo de usuario (una sola vez, ~2 minutos)...")
+        print("Estimando el ID máximo de usuario (una sola vez, ~1 minuto)...")
         max_id = estimate_max_id(client, random.Random(U.SEED))
-        MAXID_PATH.write_text(json.dumps({"id_maximo": max_id,
-                                          "fecha": date.today().isoformat()}))
-    print(f"ID máximo: {max_id:,}. Objetivo: {args.objetivo:,} listas. "
+        MAXID_PATH.write_text(json.dumps({"id_maximo": max_id, "fecha": date.today().isoformat()}))
+    print(f"ID máximo: {max_id:,}. {len(media):,} obras de pares. Objetivo: {args.objetivo:,} usuarios. "
           f"Corre hasta {args.horas:g} h; Ctrl+C para cortar y retomar después.")
-    res = run(client, keep, args.horas, args.objetivo, max_id)
-    write_report(summarize(), max_id)
-    print(f"Listas bajadas en total: {res['listas_ok']:,} ({res['nuevas']:,} en esta corrida, "
-          f"{res['horas']:.1f} h). Reporte: reports/{REPORT_PATH.name}")
+    res = run(client, media, args.horas, args.objetivo, max_id)
+    write_report(summarize(), max_id, A.REQUESTS_PER_MINUTE)
+    print(f"Usuarios con entradas en total: {res['usuarios']:,} ({res['nuevos']:,} en esta corrida, "
+          f"{res['horas']:.2f} h). Reporte: reports/{REPORT_PATH.name}")
     return 0
 
 

@@ -113,17 +113,17 @@ def test_anime_tabla_de_usuarios_y_resumen(anime_data, tmp_path):
     md, pairs, _, stats = anime_data
     out = build_anime.build_pairs(pairs, md, stats)
     lists = [
-        {"id": 10, "ok": True, "formato": "POINT_10", "entradas": [[1, "F", 80], [2, "F", 70], [4, "F", 60]]},
-        {"id": 11, "ok": True, "formato": "POINT_100", "entradas": [[1, "F", 60], [2, "L", 0]]},
-        {"id": 12, "ok": True, "formato": "POINT_10", "entradas": [[1, "F", 0]]},      # sin puntaje: no cuenta
-        {"id": 13, "ok": False, "error": "404: Private User"},
+        {"id": 10, "ok": True, "entradas": [[1, "F", 80], [2, "F", 70], [4, "F", 60]]},
+        {"id": 11, "ok": True, "entradas": [[1, "F", 60], [2, "C", 0]]},
+        {"id": 12, "ok": True, "entradas": [[1, "F", 0]]},                     # sin puntaje: no cuenta
+        {"id": 14, "ok": True, "probable_3": True, "entradas": [[1, "F", 85], [4, "F", 35], [6, "F", 60]]},
     ]
     users = build_anime.build_users(lists, out)
-    # (10, 1->2), (10, 2->3 programado), (10, 4->5), (11, 1->2); el 12 no puntuó y el 13 es privado
+    # (10, 1->2), (10, 2->3 programado), (10, 4->5), (11, 1->2); el 12 no puntuó y el 14 usa 3 caritas
     assert len(users) == 4
     u = users.set_index(["usuario", "id_1"])
     assert u.loc[(10, 1), "r_2"] == 70 and u.loc[(10, 1), "estado_2"] == "F"
-    assert np.isnan(u.loc[(11, 1), "r_2"]) and u.loc[(11, 1), "estado_2"] == "L"
+    assert np.isnan(u.loc[(11, 1), "r_2"]) and u.loc[(11, 1), "estado_2"] == "C"
     assert np.isnan(u.loc[(10, 4), "r_2"]) and pd.isna(u.loc[(10, 4), "estado_2"])
 
     summary = build_anime.summarize_users(users, out)

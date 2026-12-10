@@ -1,72 +1,55 @@
-"""Tests de la descarga de usuarios al azar, con una API de AniList falsa.
+"""Tests de la descarga de puntajes de usuarios al azar, con una API de AniList falsa.
 
-La API falsa entiende la consulta con alias (un `User(id: N)` por usuario),
-responde 404 con datos parciales cuando alguna cuenta no existe, como hace
-AniList, y tiene usuarios con lista privada.
+La API falsa responde `mediaList` filtrado por `userId_in` y `mediaId_in`,
+pagina de a 50, no devuelve nada para IDs inexistentes ni listas privadas,
+excluye las entradas pendientes y rechaza pasar de la página 100.
 """
 
 import json
 import random
-import re
 
 import pytest
 
-from src.config import UserRules as U
 from src.ingest import anilist_usuarios as au
 from src.ingest.anilist import AniListClient
 from src.tests.test_anime import FakeClock
 
 
-class FakeUsersAPI:
-    def __init__(self, users: dict, private: set = frozenset(), lists: dict | None = None):
-        self.users = users          # id -> dict(count, mean, fmt)
+class FakeEntriesAPI:
+    def __init__(self, lists: dict, private: set = frozenset(), max_results: int = 5000):
+        self.lists = lists              # user_id -> [(mediaId, status, score)]
         self.private = private
-        self.lists = lists or {}    # id -> [(mediaId, status, score)]
+        self.max_results = max_results
         self.calls = 0
+        self.queries = []
 
     def __call__(self, payload: bytes):
         self.calls += 1
         req = json.loads(payload)
         q, v = req["query"], req["variables"]
-        if "MediaListCollection" in q:
-            uid = v["userId"]
-            if uid in self.private or uid not in self.users:
-                return 404, {}, json.dumps({"data": None, "errors": [{"message": "Private User", "status": 404}]})
-            items = self.lists.get(uid, [(1, "COMPLETED", 70)])
-            data = {"MediaListCollection": {
-                "hasNextChunk": False,
-                "user": {"id": uid, "mediaListOptions": {"scoreFormat": self.users[uid]["fmt"]}},
-                "lists": [{"isCustomList": False, "entries": [
-                    {"mediaId": m, "status": st, "score": sc} for m, st, sc in items]}]}}
-            return 200, {}, json.dumps({"data": data})
-        ids = [int(x) for x in re.findall(r"User\(id: (\d+)\)", q)]
-        assert ids, "consulta inesperada"
-        data, missing = {}, False
-        for i in ids:
-            u = self.users.get(i)
-            if u is None:
-                data[f"u{i}"] = None
-                missing = True
-            else:
-                data[f"u{i}"] = {"id": i, "statistics": {"anime": {
-                    "count": u["count"], "meanScore": u["mean"], "standardDeviation": 10}},
-                    "mediaListOptions": {"scoreFormat": u["fmt"]}}
-        body = {"data": data}
-        if missing:
-            body["errors"] = [{"message": "Not Found.", "status": 404}]
-        return (404 if missing else 200), {}, json.dumps(body)
-
-
-def make_users(max_id=2000, density=0.4, seed=0):
-    rng = random.Random(seed)
-    users = {}
-    for i in range(1, max_id + 1):
-        if rng.random() < density:
-            r = rng.random()
-            users[i] = {"count": 0 if r < 0.2 else rng.randint(1, 400),
-                        "mean": 0 if r < 0.3 else 70,
-                        "fmt": "POINT_3" if r > 0.95 else "POINT_10"}
-    return users
+        assert "mediaList(userId_in" in q, "consulta inesperada"
+        self.queries.append(v)
+        users = v["users"]
+        media = set(v.get("media") or [])
+        rows = []
+        for u in users:
+            if u in self.private or u not in self.lists:
+                continue
+            for mid, st, sc in self.lists[u]:
+                if media and mid not in media:
+                    continue
+                if "status_not_in: [PLANNING]" in q and st == "PLANNING":
+                    continue
+                rows.append({"userId": u, "mediaId": mid, "status": st, "score": sc})
+        if "perPage: 1" in q:
+            return 200, {}, json.dumps({"data": {"Page": {"mediaList": rows[:1]}}})
+        page = v["page"]
+        if page * 50 > self.max_results:
+            return 400, {}, json.dumps({"data": None, "errors": [
+                {"message": "Page depth exceeds maximum allowed", "status": 400}]})
+        chunk = rows[(page - 1) * 50: page * 50]
+        return 200, {}, json.dumps({"data": {"Page": {
+            "pageInfo": {"hasNextPage": page * 50 < len(rows)}, "mediaList": chunk}}})
 
 
 def client_for(api):
@@ -74,71 +57,98 @@ def client_for(api):
     return AniListClient(rpm=30, cache_dir=None, transport=api, sleep=clock.sleep, clock=clock.clock), clock
 
 
-def test_filtro_con_alias_y_cuentas_inexistentes():
-    api = FakeUsersAPI({5: {"count": 50, "mean": 70, "fmt": "POINT_10"}})
+def make_lists(max_id=3000, density=0.3, seed=0, media=(1, 2, 3, 4)):
+    rng = random.Random(seed)
+    lists = {}
+    for i in range(1, max_id + 1):
+        if rng.random() < density:
+            items = [(m, rng.choice(["COMPLETED", "DROPPED", "PLANNING"]), rng.choice([0, 60, 70, 80]))
+                     for m in media if rng.random() < 0.5]
+            items.append((999, "COMPLETED", 90))                   # obra que no es de ningún par
+            lists[i] = items
+    return lists
+
+
+def test_entradas_de_un_lote_paginadas_y_filtradas():
+    lists = {1: [(m, "COMPLETED", 70) for m in range(1, 121)] + [(500, "PLANNING", 0)],
+             2: [(5, "DROPPED", 40)]}
+    client, _ = client_for(FakeEntriesAPI(lists))
+    entries, cost = au.fetch_batch(client, [1, 2, 3], media=list(range(1, 121)) + [5, 500])
+    assert cost == 3                              # 121 entradas -> 3 páginas de 50
+    assert len(entries) == 121 and all(e["mediaId"] != 500 for e in entries)
+
+
+def test_lote_demasiado_grande_se_parte():
+    lists = {u: [(m, "COMPLETED", 70) for m in range(1, 41)] for u in range(1, 11)}   # 400 entradas
+    api = FakeEntriesAPI(lists, max_results=100)
     client, _ = client_for(api)
-    rows = au.screen(client, [5, 6])
-    assert api.calls == 1
-    assert rows[0] == {"id": 5, "existe": True, "anime": 50, "media": 70, "de": 10, "formato": "POINT_10"}
-    assert rows[1] == {"id": 6, "existe": False}
+    au.MAX_RESULTS, old = 100, au.MAX_RESULTS
+    try:
+        entries, _ = au.fetch_batch(client, list(range(1, 11)), media=list(range(1, 41)))
+    finally:
+        au.MAX_RESULTS = old
+    assert len(entries) == 400
+    assert len({(e["userId"], e["mediaId"]) for e in entries}) == 400
 
 
-def test_elegibilidad():
-    base = {"existe": True, "anime": 50, "media": 70, "formato": "POINT_10"}
-    assert au.eligible(base)
-    assert not au.eligible({**base, "anime": U.MIN_ANIME - 1})
-    assert not au.eligible({**base, "media": 0})                 # nunca puso un puntaje
-    assert not au.eligible({**base, "formato": "POINT_3"})
-    assert not au.eligible({"existe": False})
+def test_agrupar_y_detectar_escala_de_3_puntos():
+    by_user = au.group_by_user([
+        {"userId": 1, "mediaId": 10, "status": "COMPLETED", "score": 85},
+        {"userId": 1, "mediaId": 11, "status": "DROPPED", "score": 0},
+        {"userId": 2, "mediaId": 10, "status": "CURRENT", "score": 60}])
+    assert by_user[1] == [[10, "F", 85], [11, "D", 0]] and by_user[2] == [[10, "C", 60]]
+    assert au.probable_point3([[1, "F", 35], [2, "F", 60], [3, "F", 85], [4, "F", 0]])
+    assert not au.probable_point3([[1, "F", 35], [2, "F", 60]])            # muy pocos para saber
+    assert not au.probable_point3([[1, "F", 35], [2, "F", 60], [3, "F", 70]])
 
 
 def test_estimacion_del_id_maximo():
-    users = {i: {"count": 50, "mean": 70, "fmt": "POINT_10"} for i in range(1, 60_001) if i % 3 == 0}
-    client, _ = client_for(FakeUsersAPI(users))
+    lists = {i: [(1, "COMPLETED", 70)] for i in range(1, 60_001) if i % 3 == 0}
+    client, _ = client_for(FakeEntriesAPI(lists))
     est = au.estimate_max_id(client, random.Random(0), start=8_000)
     assert 60_000 <= est <= 60_000 + 3 * au.PROBE_WINDOW
 
 
 def test_descarga_y_reanudacion(tmp_path):
-    users = make_users()
-    private = {i for i in users if i % 17 == 0}
-    lists = {i: [(1, "COMPLETED", 80), (2, "DROPPED", 40), (999, "COMPLETED", 90)] for i in users}
-    api = FakeUsersAPI(users, private=private, lists=lists)
+    lists = make_lists()
+    private = {i for i in lists if i % 17 == 0}
+    api = FakeEntriesAPI(lists, private=private)
     client, clock = client_for(api)
-    res = au.run(client, keep={1, 2}, hours=100, target=30, max_id=2000, state_dir=tmp_path,
-                 clock=clock.clock)
-    assert res["listas_ok"] == 30
-    rows = au._read_jsonl(tmp_path / "listas.jsonl")
-    ok = [r for r in rows if r["ok"]]
-    assert len(ok) == 30
-    assert all(sorted(m for m, _, _ in r["entradas"]) == [1, 2] for r in ok)   # solo obras de pares
-    assert ok[0]["entradas"][1][1] in ("F", "D")
-    assert all(not r["ok"] for r in rows if r["id"] in private)
+    media = [1, 2, 3, 4]
+    res = au.run(client, media, hours=100, target=60, max_id=3000, state_dir=tmp_path, clock=clock.clock)
+    assert res["usuarios"] >= 60
+    saved = au.read_lists(tmp_path)
+    assert all(u["id"] not in private for u in saved)
+    assert all({m for m, _, _ in u["entradas"]} <= set(media) for u in saved)   # solo obras de pares
+    assert all(st != "L" for u in saved for _, st, _ in u["entradas"])         # sin pendientes
+    expected = {u: [m for m, st, _ in lists[u] if m in media and st != "PLANNING"] for u in lists}
+    assert all(sorted(m for m, _, _ in u["entradas"]) == sorted(expected[u["id"]]) for u in saved)
 
-    # Se retoma sin repetir usuarios
+    # Se retoma sin repetir IDs
     client2, clock2 = client_for(api)
-    res2 = au.run(client2, keep={1, 2}, hours=100, target=45, max_id=2000, state_dir=tmp_path,
-                  clock=clock2.clock)
-    rows = au._read_jsonl(tmp_path / "listas.jsonl")
-    ids = [r["id"] for r in rows]
-    assert res2["listas_ok"] == 45 and res2["nuevas"] == 15
+    res2 = au.run(client2, media, hours=100, target=120, max_id=3000, state_dir=tmp_path, clock=clock2.clock)
+    batches = au._read_jsonl(tmp_path / "lotes.jsonl")
+    ids = [i for b in batches for i in b["ids"]]
     assert len(ids) == len(set(ids))
-    screened = au._read_jsonl(tmp_path / "filtrados.jsonl")
-    assert len({r["id"] for r in screened}) == len(screened)
+    assert res2["usuarios"] >= 120 and res2["nuevos"] == res2["usuarios"] - res["usuarios"]
 
     s = au.summarize(tmp_path)
-    assert s["listas_ok"] == 45 and s["existen"] <= s["ids_consultados"]
-    text = au.write_report(s, 2000, path=tmp_path / "rep.md")
-    assert "Listas bajadas: **45**" in text
+    assert s["usuarios"] == res2["usuarios"] and s["ids_consultados"] == len(ids)
+    assert s["pedidos"] == sum(b["pedidos"] for b in batches)
+    text = au.write_report(s, 3000, rpm=28, path=tmp_path / "rep.md")
+    assert f"**{s['usuarios']}**" in text and "por hora" in text
 
 
 def test_respeta_el_limite_de_horas(tmp_path):
-    client, clock = client_for(FakeUsersAPI(make_users()))
-    res = au.run(client, keep={1}, hours=0, target=100, max_id=2000, state_dir=tmp_path, clock=clock.clock)
-    assert res["listas_ok"] == 0 and client.n_requests == 0
+    client, clock = client_for(FakeEntriesAPI(make_lists()))
+    res = au.run(client, [1, 2], hours=0, target=100, max_id=3000, state_dir=tmp_path, clock=clock.clock)
+    assert res["usuarios"] == 0 and client.n_requests == 0
 
 
-def test_linea_cortada_no_rompe_la_lectura(tmp_path):
-    p = tmp_path / "x.jsonl"
-    p.write_text('{"id": 1, "ok": true}\n{"id": 2, "o', encoding="utf-8")
-    assert au._read_jsonl(p) == [{"id": 1, "ok": True}]
+def test_lineas_duplicadas_y_cortadas(tmp_path):
+    p = tmp_path / "listas.jsonl"
+    p.write_text('{"id": 1, "ok": true, "entradas": [[1, "F", 60]]}\n'
+                 '{"id": 1, "ok": true, "entradas": [[1, "F", 70]]}\n'
+                 '{"id": 2, "o', encoding="utf-8")
+    lists = au.read_lists(tmp_path)
+    assert len(lists) == 1 and lists[0]["entradas"] == [[1, "F", 70]]

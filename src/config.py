@@ -54,8 +54,7 @@ class AnimeRules:
 
 
 class UserRules:
-    """Descarga de listas de usuarios de AniList (Fase 1)."""
-    SCREEN_BATCH = 50        # IDs que se consultan juntos en un pedido (con alias)
-    MIN_ANIME = 10           # entradas mínimas en la lista para bajarla
-    TARGET_USERS = 20_000    # usuarios con lista bajada al que se apunta
+    """Descarga de puntajes de usuarios de AniList (Fase 1)."""
+    USER_BATCH = 50          # IDs al azar por lote (una consulta paginada de mediaList)
+    TARGET_USERS = 20_000    # usuarios con alguna entrada de obras de pares
     SEED = 2026
