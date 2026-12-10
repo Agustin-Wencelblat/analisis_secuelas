@@ -34,12 +34,14 @@ class FakeClock:
 class FakeAniList:
     """Responde según qué consulta recibe. `fail_429` hace fallar el primer pedido."""
 
-    def __init__(self, media=None, lists=None, raters=None, fail_429=False, per_chunk=500):
+    def __init__(self, media=None, lists=None, raters=None, fail_429=False, per_chunk=500,
+                 max_results=5000):
         self.media = media or []
         self.lists = lists or {}        # user_id -> (scoreFormat, [(mediaId, score), ...]) o None si es privada
         self.raters = raters or {}      # media_id -> [user_id, ...]
         self.fail_429 = fail_429
         self.per_chunk = per_chunk
+        self.max_results = max_results
         self.calls = 0
 
     def __call__(self, payload: bytes):
@@ -71,9 +73,18 @@ class FakeAniList:
                 {"userId": u, "status": "COMPLETED", "score": 70} for u in users]}}})
         if "media(type: ANIME" in q:
             per, page = v["perPage"], v["page"]
-            chunk = self.media[(page - 1) * per: page * per]
+            if page * per > self.max_results:
+                return 400, {}, json.dumps({"data": None, "errors": [
+                    {"message": "Page depth exceeds maximum allowed", "status": 400}]})
+
+            def fuzzy(x):
+                d = x["startDate"]
+                return (d.get("year") or 0) * 10000 + (d.get("month") or 0) * 100 + (d.get("day") or 0)
+            sel = [x for x in self.media if x["startDate"].get("year")
+                   and v["from"] < fuzzy(x) < v["to"]]
+            chunk = sel[(page - 1) * per: page * per]
             return 200, {}, json.dumps({"data": {"Page": {
-                "pageInfo": {"hasNextPage": page * per < len(self.media)}, "media": chunk}}})
+                "pageInfo": {"hasNextPage": page * per < len(sel)}, "media": chunk}}})
         raise AssertionError("consulta inesperada")
 
 
@@ -134,17 +145,36 @@ def m(i, fmt="TV", year=2010, start=(2010, 1, 5), end=(2010, 3, 28), rel=(), pop
     }
 
 
-def test_descarga_del_catalogo_pagina_y_arma_tablas(tmp_path):
-    media = [m(i) for i in range(1, 8)]
+def test_descarga_del_catalogo_por_ventanas_y_arma_tablas(tmp_path):
+    media = [m(i, year=2010 + i % 3, start=(2010 + i % 3, 1 + i % 12, 1)) for i in range(1, 8)]
+    media.append(m(8, year=1955, start=(1955, None, None)))       # solo año, antes de 1960
+    media.append(m(9, start=(None, None, None)))                  # sin fecha: queda afuera
     client, _ = client_with(FakeAniList(media=media))
-    got = anilist.download_catalog(client, per_page=3, cache_dir=tmp_path)
-    assert [x["id"] for x in got] == list(range(1, 8)) and client.n_requests == 3
+    got = anilist.download_catalog(client, per_page=3, cache_dir=tmp_path, last_year=2013)
+    assert [x["id"] for x in got] == list(range(1, 9))
     media_df, rel_df = anilist.catalog_to_frames(got)
-    assert len(media_df) == 7 and media_df.popularidad.iloc[0] == 50_000
+    assert len(media_df) == 8 and media_df.popularidad.iloc[0] == 50_000
     # se puede retomar desde la caché
     client2, _ = client_with(FakeAniList(media=media))
-    anilist.download_catalog(client2, per_page=3, cache_dir=tmp_path)
+    anilist.download_catalog(client2, per_page=3, cache_dir=tmp_path, last_year=2013)
     assert client2.n_requests == 0
+
+
+def test_ventana_con_demasiados_resultados_se_parte(tmp_path, monkeypatch):
+    monkeypatch.setattr(anilist, "MAX_RESULTS", 4)
+    media = [m(i, year=2015, start=(2015, 1 + i % 12, 1 + i % 28)) for i in range(1, 31)]
+    media.append(m(99, year=2015, start=(2015, None, None)))      # solo año: va en la primera mitad
+    client, _ = client_with(FakeAniList(media=media, max_results=4))
+    got = anilist.download_catalog(client, per_page=2, cache_dir=tmp_path, last_year=2015)
+    assert sorted(x["id"] for x in got) == list(range(1, 31)) + [99]
+
+
+def test_ventanas_y_particion():
+    w = anilist._windows(1962)
+    assert w[0] == (1900, 0, 1960, 0) and w[-1] == (1962, 0, 1963, 0)
+    a, b = anilist._split((2020, 0, 2021, 0))
+    assert a == (2020, 0, 2020, 7) and b == (2020, 7, 2021, 0)
+    assert anilist._split(b) == [(2020, 7, 2020, 10), (2020, 10, 2021, 0)]
 
 
 def frames(media):

@@ -1,12 +1,12 @@
 """Cliente de la API GraphQL de AniList y descarga del catálogo de anime.
 
 Uso (desde la raíz del repo):
-    python -m src.ingest.anilist                   # catálogo completo (unos 15-20 min la primera vez)
+    python -m src.ingest.anilist                   # catálogo completo (unos 20-25 min la primera vez)
     python -m src.ingest.anilist --force           # vuelve a bajar todo, ignorando la caché
     python -m src.ingest.anilist --por-pagina 25   # si AniList se queja de la complejidad de la consulta
 
 Salidas:
-    data/cache/anilist/catalogo/pagina_XXXX.json   una respuesta por página (permite retomar)
+    data/cache/anilist/catalogo/*.json             una respuesta por página (permite retomar)
     data/interim/anilist_media.parquet             una fila por anime
     data/interim/anilist_relaciones.parquet        una fila por relación (de -> a, tipo)
     data/raw/anilist/_descarga.json                fecha de la descarga
@@ -137,10 +137,10 @@ class AniListClient:
 # ---------------------------------------------------------------------------
 
 CATALOG_QUERY = """
-query ($page: Int, $perPage: Int) {
+query ($page: Int, $perPage: Int, $from: FuzzyDateInt, $to: FuzzyDateInt) {
   Page(page: $page, perPage: $perPage) {
     pageInfo { hasNextPage }
-    media(type: ANIME, sort: ID) {
+    media(type: ANIME, sort: ID, startDate_greater: $from, startDate_lesser: $to) {
       id idMal isAdult format status episodes duration source genres
       title { romaji english native }
       seasonYear
@@ -154,26 +154,84 @@ query ($page: Int, $perPage: Int) {
 }
 """
 
+# AniList no deja pasar de 5.000 resultados por consulta (página 100 con 50 por página)
+# y no tiene filtro por rango de ID. Por eso el catálogo se baja por ventanas de fecha de
+# inicio: un año por vez y, si un año pasa del límite, se parte en mitades.
+MAX_RESULTS = 5_000
+FIRST_YEAR, LUMP_UNTIL = 1900, 1959        # todo lo anterior a 1960 va en una sola ventana
+
+
+class _TooDeep(Exception):
+    pass
+
+
+def _fuzzy(year: int, month: int) -> int:
+    """Fecha difusa de AniList (AAAAMMDD) para el comienzo de un mes."""
+    return year * 10_000 + month * 100
+
+
+def _windows(last_year: int) -> list[tuple[int, int, int, int]]:
+    """Ventanas (año_desde, mes_desde, año_hasta, mes_hasta), con el final exclusivo."""
+    out = [(FIRST_YEAR, 0, LUMP_UNTIL + 1, 0)]
+    out += [(y, 0, y + 1, 0) for y in range(LUMP_UNTIL + 1, last_year + 1)]
+    return out
+
+
+def _split(w: tuple[int, int, int, int]) -> list[tuple[int, int, int, int]]:
+    """Parte una ventana en dos por la mitad, en meses."""
+    y0, m0, y1, m1 = w
+    start, end = y0 * 12 + max(m0, 1) - 1, y1 * 12 + max(m1, 1) - 1
+    if end - start <= 1:
+        raise RuntimeError(f"No se puede partir más la ventana {w}: más de {MAX_RESULTS} anime en un mes.")
+    mid = (start + end) // 2
+    my, mm = divmod(mid, 12)
+    return [(y0, m0, my, mm + 1), (my, mm + 1, y1, m1)]
+
+
+def _fetch_window(client, w, per_page, cache_dir) -> list[dict]:
+    y0, m0, y1, m1 = w
+    # startDate_greater es estricto: se resta 1 para incluir fechas con solo año (AAAA0000).
+    variables = {"from": _fuzzy(y0, m0) - 1, "to": _fuzzy(y1, m1), "perPage": per_page}
+    media, page = [], 1
+    while True:
+        if page * per_page > MAX_RESULTS:
+            raise _TooDeep()
+        path = cache_dir / f"{y0}{m0:02d}-{y1}{m1:02d}_p{page:03d}_{per_page}.json"
+        data = client.query(CATALOG_QUERY, {**variables, "page": page}, cache_path=path)
+        media += data["Page"]["media"]
+        if not data["Page"]["pageInfo"]["hasNextPage"]:
+            return media
+        page += 1
+
 
 def download_catalog(client: AniListClient, per_page: int = 50, force: bool = False,
-                     cache_dir: Path = CATALOG_DIR) -> list[dict]:
-    """Baja todas las páginas del catálogo. Cada página se guarda en disco,
-    así que si se corta se puede retomar corriendo de nuevo."""
+                     cache_dir: Path = CATALOG_DIR, last_year: int | None = None) -> list[dict]:
+    """Baja el catálogo por ventanas de fecha de inicio. Cada página se guarda
+    en disco, así que si se corta se puede retomar corriendo de nuevo.
+
+    Quedan afuera los anime sin fecha de inicio (casi todos anuncios sin
+    estrenar), que no pueden formar parte de ningún par.
+    """
     if force and cache_dir.exists():
         shutil.rmtree(cache_dir)
-    media, page = [], 1
-    t0 = time.monotonic()
-    while True:
-        path = cache_dir / f"pagina_{page:04d}_{per_page}.json"
-        data = client.query(CATALOG_QUERY, {"page": page, "perPage": per_page}, cache_path=path)
-        media += data["Page"]["media"]
-        if page % 20 == 0:
+    last_year = last_year or datetime.now().year + 3
+    pending = _windows(last_year)
+    media: dict[int, dict] = {}
+    t0, done = time.monotonic(), 0
+    while pending:
+        w = pending.pop(0)
+        try:
+            got = _fetch_window(client, w, per_page, cache_dir)
+        except _TooDeep:
+            pending = _split(w) + pending
+            continue
+        for x in got:
+            media[x["id"]] = x
+        done += 1
+        if done % 10 == 0:
             mins = (time.monotonic() - t0) / 60
-            print(f"  página {page}: {len(media):,} anime ({mins:.1f} min)")
-        if not data["Page"]["pageInfo"]["hasNextPage"]:
-            break
-        page += 1
-    return media
+            print(f"  hasta {w[2]}: {len(media):,} anime ({mins:.1f} min)")
+    return sorted(media.values(), key=lambda x: x["id"])
 
 
 def _date(d: dict | None) -> tuple:
@@ -243,8 +301,12 @@ query ($userId: Int, $chunk: Int) {
 
 def sample_raters(client: AniListClient, media_id: int, popularity: int, rng: random.Random,
                   max_pages: int = 3) -> list[int]:
-    """IDs de usuarios que puntuaron una obra, tomados de páginas al azar de su lista."""
-    n_pages = max(1, int(popularity) // 50)
+    """IDs de usuarios que puntuaron una obra, tomados de páginas al azar de su lista.
+
+    AniList no deja pasar de 5.000 resultados, así que las páginas se eligen
+    entre las primeras 100.
+    """
+    n_pages = max(1, min(int(popularity) // 50, MAX_RESULTS // 50))
     users = []
     for page in rng.sample(range(1, n_pages + 1), k=min(max_pages, n_pages)):
         data = client.query(MEDIA_LIST_QUERY, {"mediaId": int(media_id), "page": page})
@@ -282,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
 
     client = AniListClient()
     print(f"Bajando el catálogo de anime de AniList ({A.REQUESTS_PER_MINUTE} pedidos/min).")
-    print("La primera vez tarda unos 15-20 minutos; si se corta, volvé a correrlo y retoma.")
+    print("Se baja año por año. La primera vez tarda unos 20-25 minutos; si se corta, volvé a correrlo y retoma.")
     try:
         media = download_catalog(client, per_page=args.por_pagina, force=args.force)
     except AniListError as e:
