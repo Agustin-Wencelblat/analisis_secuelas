@@ -29,3 +29,24 @@ class CineRules:
     MIN_PAIRS = 150             # criterio de viabilidad
     VALIDATION_N = 30           # pares a validar a mano
     VALIDATION_MAX_ERROR = 0.10
+
+
+class AnimeRules:
+    MIN_POPULARITY = 1_000          # usuarios con la obra en su lista, en cada parte
+    MIN_POPULARITY_SENS = 10_000    # umbral alternativo para sensibilidad
+    YEAR_MIN = 2000                 # año de estreno de la parte 1
+    YEAR_MAX = 2020
+    SCHEDULED_MONTHS = 4            # si la parte 2 empieza antes: continuación programada
+    MAIN_FORMATS = {"TV"}
+    # Formatos que se atraviesan para llegar a la siguiente temporada TV
+    BRIDGE_FORMATS = {"MOVIE", "OVA", "ONA", "SPECIAL", "TV_SHORT", "MUSIC"}
+    MIN_PAIRS = 150
+    VALIDATION_N = 30
+    VALIDATION_MAX_ERROR = 0.10
+    # Prueba de listas de usuarios
+    REQUESTS_PER_MINUTE = 28        # el límite actual de AniList es 30; dejamos margen
+    USERS_TEST_N = 50
+    USERS_SOURCE_WORKS = 10         # obras (parte 1) de donde se muestrean usuarios
+    NIGHT_HOURS = 8
+    MIN_USERS_PER_SAGA = 100        # usuarios esperados con las dos partes puntuadas
+    MIN_SAGAS_WITH_USERS = 20
