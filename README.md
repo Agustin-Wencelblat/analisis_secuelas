@@ -223,12 +223,14 @@ secuelas/
 - **2026-12-07 — Pares de cine dentro de sagas, no de universos.** En Wikidata, "sigue a / seguido por" (P155/P156) también encadena películas que no son secuelas: el orden de un premio (las ganadoras del Goya) y los universos compartidos ordenados por estreno (DC, Star Wars con sus spin-offs). Los pares ahora se arman dentro de sagas: películas del mismo universo que comparten título. La regla se decidió sin mirar las notas. Su costo se mide validando a mano una muestra de los pares descartados (por ejemplo, pierde la saga de James Bond).
 - **2026-12-08 — Definición amplia de secuela.** La convención original pedía continuidad narrativa o el mismo protagonista. Con esa definición, el error de la muestra principal fue 8/30 = 27 % (IC 95 %: 14–44 %); 6 de los 8 "errores" eran secuelas oficiales con personajes nuevos. Se adoptó la definición amplia (cualquier entrega oficial presentada como continuación) porque los tres mecanismos del proyecto (selección por el éxito de la original, regresión a la media y autoselección del público) actúan igual en esas secuelas. Con la definición amplia, el error es 2/30 = 7 % (IC 95 %: 2–21 %). La decisión se tomó después de ver la validación, pero sin mirar las notas. Se reportan las dos tasas.
 - **2026-12-08 — Siglas en la regla del título.** "C.H.U.D." se partía en letras sueltas y no formaba saga con "C.H.U.D. II". Ahora las siglas con puntos se leen como una palabra.
+- **2026-12-10 — Catálogo de AniList por ventanas de fecha.** AniList no permite más de 5.000 resultados por consulta, así que el catálogo se baja por año de estreno. Quedan afuera los anime sin fecha de inicio (anuncios sin estrenar).
 
 ## Limitaciones conocidas
 
 - **Secuelas con títulos distintos.** La regla del título pierde secuelas cuyos títulos no se parecen: James Bond, *Seed of Chucky* → *Curse of Chucky*, *A Street Cat Named Bob* → *A Christmas Gift from Bob*. Según la validación, alrededor de un tercio de los pares descartados eran secuelas (10/30; IC 95 %: 19–51 %), unas 90 frente a las ~740 de la muestra. La pérdida no es al azar: afecta sobre todo a sagas con títulos propios en cada entrega.
 - **Vínculos faltantes en Wikidata.** Algunas sagas empiezan tarde (Star Trek arranca en *First Contact*, Mission: Impossible en la segunda) porque faltan vínculos con las primeras películas.
 - **Una entrega en otra saga altera el orden.** Si la regla deja una entrega en otra saga (*Red Dragon* en la de Hannibal Lecter), el par que la rodea saltea una parte.
+- **Usuarios muy activos en la prueba.** La prueba de listas tomó usuarios de las primeras 100 páginas de series populares (límite de AniList); la mediana de entradas por lista fue 564. El diseño del muestreo para la Fase 1 tiene que tenerlo en cuenta.
 
 ## Cómo reproducir
 

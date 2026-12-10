@@ -39,25 +39,25 @@ Este reporte cuenta datos; no muestra diferencias de nota entre partes.
 ## Criterio de viabilidad
 
 - ✅ ≥ 150 pares en la muestra principal: 453.
-- ⏳ Tasa de error < 10%: pendiente. Completar `reports/validacion_anime.csv` y correr `python -m src.viability.anime validar`.
-- ✅ Listas de usuarios: ~6.165 usuarios por noche; 249 franquicias con ≥ 100 usuarios esperados (mínimo: 20). Detalle en `reports/viabilidad_anime_usuarios.md`.
+- ✅ Tasa de error < 10%: 2/30 = 7% (IC 95 % de Wilson: 2%–21%).
+- ⏳ Listas de usuarios: pendiente. Correr `python -m src.viability.anime usuarios`.
 
-Las franquicias con más pares (revisar que no mezclen cosas distintas):
+Las franquicias con más pares en la muestra principal (revisar que no mezclen cosas distintas):
 
-| Primera serie | Pares |
-|---|---:|
-| Xi Yangyang Yu Hui Tailang: Lan Yangyang Dang Dachu | 23 |
-| Duel Masters | 14 |
-| Zhuzhu Xia: Mohuan Zhu Luo Ji | 13 |
-| Pocket Monsters | 11 |
-| Oshiri Tantei | 11 |
-| Cardfight!! Vanguard: overDress | 10 |
-| Heibai Long Lang Zhuan | 10 |
-| Cardfight!! Vanguard | 8 |
-| Bakemonogatari | 7 |
-| Gintama | 7 |
-| Major S1 | 7 |
-| Boku no Hero Academia | 7 |
-| Dr. STONE | 6 |
-| Natsume Yuujinchou | 6 |
-| Nanatsu no Taizai | 6 |
+| Primera serie | Pares en la muestra | Pares en total |
+|---|---:|---:|
+| Major S1 | 7 | 7 |
+| Gintama | 5 | 7 |
+| Ikkitousen | 4 | 4 |
+| Boku no Hero Academia | 4 | 7 |
+| Nanatsu no Taizai | 4 | 6 |
+| Haikyuu!! | 4 | 4 |
+| Sword Art Online | 4 | 4 |
+| Shingeki no Kyojin | 4 | 5 |
+| Bakemonogatari | 4 | 7 |
+| Senki Zesshou Symphogear | 4 | 4 |
+| SHOW BY ROCK!! | 3 | 3 |
+| Mahou Shoujo Lyrical Nanoha | 3 | 3 |
+| BanG Dream! | 3 | 5 |
+| Initial D FOURTH STAGE | 3 | 6 |
+| Dungeon ni Deai wo Motomeru no wa Machigatteiru Darou ka | 3 | 4 |
