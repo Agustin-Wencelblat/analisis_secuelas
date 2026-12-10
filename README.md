@@ -218,12 +218,21 @@ secuelas/
     └── 01_viabilidad.ipynb
 ```
 
+## Fase 1: datos
+
+Las tablas finales están en `data/processed/` (diccionario en [docs/datos.md](docs/datos.md)).
+
+**Muestra de usuarios de AniList.** Los usuarios se eligen al azar por ID entre todas las cuentas, no a partir de las listas de cada serie: AniList solo deja ver las primeras 5.000 entradas de cada una, y esas sobrerrepresentan a usuarios muy activos (en la prueba de viabilidad, la mediana fue de 564 anime por lista). De cada lote de 50 IDs se piden, en una sola consulta paginada, sus entradas de las obras que forman pares (sin las pendientes). Así, para cada par, quienes puntuaron la parte 1 en la muestra son una muestra al azar de todos los que la puntuaron. Se excluyen los usuarios que probablemente usan la escala de 3 caritas (≥ 3 puntajes, todos en {35, 60, 85}). La representatividad se controla comparando la media de la parte 1 en la muestra con la distribución completa de puntajes que publica AniList.
+
+**Variable de resultado.** En cine, la nota de IMDb (1-10). En anime, `meanScore` de AniList (media simple de los puntajes, 0-100); `averageScore` está ponderado y se usa como sensibilidad.
+
 ## Desvíos del plan
 
 - **2026-12-07 — Pares de cine dentro de sagas, no de universos.** En Wikidata, "sigue a / seguido por" (P155/P156) también encadena películas que no son secuelas: el orden de un premio (las ganadoras del Goya) y los universos compartidos ordenados por estreno (DC, Star Wars con sus spin-offs). Los pares ahora se arman dentro de sagas: películas del mismo universo que comparten título. La regla se decidió sin mirar las notas. Su costo se mide validando a mano una muestra de los pares descartados (por ejemplo, pierde la saga de James Bond).
 - **2026-12-08 — Definición amplia de secuela.** La convención original pedía continuidad narrativa o el mismo protagonista. Con esa definición, el error de la muestra principal fue 8/30 = 27 % (IC 95 %: 14–44 %); 6 de los 8 "errores" eran secuelas oficiales con personajes nuevos. Se adoptó la definición amplia (cualquier entrega oficial presentada como continuación) porque los tres mecanismos del proyecto (selección por el éxito de la original, regresión a la media y autoselección del público) actúan igual en esas secuelas. Con la definición amplia, el error es 2/30 = 7 % (IC 95 %: 2–21 %). La decisión se tomó después de ver la validación, pero sin mirar las notas. Se reportan las dos tasas.
 - **2026-12-08 — Siglas en la regla del título.** "C.H.U.D." se partía en letras sueltas y no formaba saga con "C.H.U.D. II". Ahora las siglas con puntos se leen como una palabra.
 - **2026-12-10 — Catálogo de AniList por ventanas de fecha.** AniList no permite más de 5.000 resultados por consulta, así que el catálogo se baja por año de estreno. Quedan afuera los anime sin fecha de inicio (anuncios sin estrenar).
+- **2026-12-10 — Descarga de usuarios por lotes de entradas.** AniList cuenta cada alias de una consulta como un pedido, así que no se pueden filtrar usuarios de a muchos. En lugar de bajar listas completas, se piden las entradas de 50 usuarios al azar por consulta, solo de las obras de pares. La escala de 3 puntos, que el README excluía por formato, ahora se detecta por los valores de los puntajes.
 
 ## Limitaciones conocidas
 
