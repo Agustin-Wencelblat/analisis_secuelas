@@ -184,6 +184,7 @@ Fijadas antes de contar pares. Cada umbral se acompaña de un análisis de sensi
 - **Antigüedad:** la original empezó entre 2000 y 2020.
 - **Continuaciones programadas:** si la parte siguiente empieza menos de 4 meses después de que termina la anterior (por ejemplo, un segundo cour), el par sale de la muestra principal y pasa a la estrategia de secuelas encargadas antes del estreno.
 - **Población de referencia:** todos los anime TV que cumplen los mismos filtros y no son secuela de otra entrada TV.
+- **Contenido adulto:** se excluyen las obras marcadas como adultas en AniList.
 
 **Usuarios (AniList)**
 
