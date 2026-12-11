@@ -14,7 +14,10 @@ quienes puntuaron la parte 1 dentro de la muestra son una muestra al azar de
 todos los que la puntuaron, que es lo que necesita la corrección dentro del
 usuario.
 
-1. Se estima el ID de usuario más alto (unos 20 pedidos, una sola vez).
+1. Se estima el ID de usuario más alto (unos 50 pedidos, una sola vez). El
+   espacio de IDs tiene huecos grandes; los IDs del hueco se consultan igual,
+   pero un lote que cae ahí cuesta un pedido y no devuelve nada, así que
+   cada cuenta existente tiene la misma probabilidad de salir.
 2. Se toman lotes de 50 IDs al azar y, con una sola consulta paginada
    (`mediaList` con `userId_in` y `mediaId_in`), se piden sus entradas de
    lista, pero solo de las obras que forman pares en la muestra principal o
@@ -153,26 +156,37 @@ def _window_has_users(client: AniListClient, lo: int, rng: random.Random, k: int
     return bool(((data or {}).get("Page") or {}).get("mediaList"))
 
 
-def estimate_max_id(client: AniListClient, rng: random.Random, start: int = 1_000_000) -> int:
-    """Busca el último tramo de 5.000 IDs donde todavía hay cuentas con algo en su lista.
+def estimate_max_id(client: AniListClient, rng: random.Random, step: int = 1_000_000,
+                    limit: int = 30_000_000) -> tuple[int, list[tuple[int, bool]]]:
+    """Estima el ID de usuario más alto. Devuelve (ID máximo, tramos sondeados).
 
-    Primero baja hasta encontrar un tramo con usuarios, después duplica hasta
-    uno vacío, y busca el borde por bisección. Es aproximado: si se queda
-    corto, solo quedan afuera las cuentas más nuevas.
+    El espacio de IDs de AniList tiene huecos grandes (por ejemplo, no hay
+    cuentas entre ~1 y ~5 millones), así que no alcanza con subir hasta el
+    primer tramo vacío. Se sondea un tramo cada `step` IDs hasta `limit`, se
+    toma el más alto con usuarios y se busca el borde por bisección entre ese
+    y el siguiente. Si el último sondeado tiene usuarios, se sigue duplicando.
     """
-    lo = start
-    while lo > PROBE_WINDOW and not _window_has_users(client, lo, rng):
-        lo //= 2
-    hi = lo * 2
-    while _window_has_users(client, hi, rng):
-        lo, hi = hi, hi * 2
+    grid = [(x, _window_has_users(client, x, rng)) for x in range(step, limit + 1, step)]
+    occupied = [x for x, ok in grid if ok]
+    if not occupied:
+        # Todo vacío desde `step`: el máximo está más abajo
+        lo = step
+        while lo > PROBE_WINDOW and not _window_has_users(client, lo, rng):
+            lo //= 2
+        hi = lo * 2
+    else:
+        lo = occupied[-1]
+        hi = lo + step
+        while _window_has_users(client, hi, rng):
+            grid.append((hi, True))
+            lo, hi = hi, hi * 2
     while hi - lo > PROBE_WINDOW:
         mid = (lo + hi) // 2
         if _window_has_users(client, mid, rng):
             lo = mid
         else:
             hi = mid
-    return hi + PROBE_WINDOW
+    return hi + PROBE_WINDOW, grid
 
 
 # ---------------------------------------------------------------------------
@@ -280,6 +294,16 @@ def summarize(state_dir: Path = STATE_DIR) -> dict:
     }
 
 
+def _occupied_text() -> str:
+    if not MAXID_PATH.exists():
+        return "—"
+    info = json.loads(MAXID_PATH.read_text())
+    occ = info.get("tramos_con_usuarios")
+    if not occ:
+        return "—"
+    return ", ".join(f"{x / 1e6:g} M" for x in occ)
+
+
 def write_report(s: dict, max_id: int, rpm: int, path: Path = REPORT_PATH) -> str:
     def f(n):
         return f"{n:,}".replace(",", ".")
@@ -289,7 +313,7 @@ def write_report(s: dict, max_id: int, rpm: int, path: Path = REPORT_PATH) -> st
         "",
         f"Actualizado el {date.today().isoformat()} con `python -m src.ingest.anilist_usuarios`.",
         "",
-        f"- ID máximo estimado: {f(max_id)}",
+        f"- ID máximo estimado: {f(max_id)} (tramos de 1 M con usuarios: {_occupied_text()})",
         f"- IDs consultados al azar: {f(s['ids_consultados'])}, en {f(s['lotes'])} lotes y {f(s['pedidos'])} pedidos",
         f"- Usuarios con alguna entrada de obras de pares: **{f(s['usuarios'])}** "
         f"({s['usuarios'] / s['ids_consultados']:.1%} de los IDs consultados)" if s["ids_consultados"] else
@@ -342,9 +366,11 @@ def main(argv: list[str] | None = None) -> int:
     elif MAXID_PATH.exists():
         max_id = json.loads(MAXID_PATH.read_text())["id_maximo"]
     else:
-        print("Estimando el ID máximo de usuario (una sola vez, ~1 minuto)...")
-        max_id = estimate_max_id(client, random.Random(U.SEED))
-        MAXID_PATH.write_text(json.dumps({"id_maximo": max_id, "fecha": date.today().isoformat()}))
+        print("Estimando el ID máximo de usuario (una sola vez, ~2 minutos)...")
+        max_id, grid = estimate_max_id(client, random.Random(U.SEED))
+        MAXID_PATH.write_text(json.dumps({"id_maximo": max_id, "fecha": date.today().isoformat(),
+                                          "tramos_con_usuarios": [x for x, ok in grid if ok],
+                                          "tramos_vacios": [x for x, ok in grid if not ok]}))
     print(f"ID máximo: {max_id:,}. {len(media):,} obras de pares. Objetivo: {args.objetivo:,} usuarios. "
           f"Corre hasta {args.horas:g} h; Ctrl+C para cortar y retomar después.")
     res = run(client, media, args.horas, args.objetivo, max_id)

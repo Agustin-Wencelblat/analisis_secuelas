@@ -102,11 +102,21 @@ def test_agrupar_y_detectar_escala_de_3_puntos():
     assert not au.probable_point3([[1, "F", 35], [2, "F", 60], [3, "F", 70]])
 
 
-def test_estimacion_del_id_maximo():
-    lists = {i: [(1, "COMPLETED", 70)] for i in range(1, 60_001) if i % 3 == 0}
+def test_estimacion_del_id_maximo_con_hueco():
+    # Cuentas hasta 20.000 y entre 50.000 y 83.000; nada en el medio
+    ids = [i for i in range(1, 20_001) if i % 3 == 0] + [i for i in range(50_000, 83_001) if i % 3 == 0]
+    lists = {i: [(1, "COMPLETED", 70)] for i in ids}
     client, _ = client_for(FakeEntriesAPI(lists))
-    est = au.estimate_max_id(client, random.Random(0), start=8_000)
-    assert 60_000 <= est <= 60_000 + 3 * au.PROBE_WINDOW
+    est, grid = au.estimate_max_id(client, random.Random(0), step=10_000, limit=150_000)
+    assert 83_000 <= est <= 83_000 + 3 * au.PROBE_WINDOW
+    assert dict(grid)[30_000] is False and dict(grid)[60_000] is True
+
+
+def test_estimacion_del_id_maximo_por_debajo_del_primer_tramo():
+    lists = {i: [(1, "COMPLETED", 70)] for i in range(1, 30_001) if i % 3 == 0}
+    client, _ = client_for(FakeEntriesAPI(lists))
+    est, _ = au.estimate_max_id(client, random.Random(0), step=50_000, limit=100_000)
+    assert 30_000 <= est <= 30_000 + 3 * au.PROBE_WINDOW
 
 
 def test_descarga_y_reanudacion(tmp_path):
