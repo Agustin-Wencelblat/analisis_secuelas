@@ -149,6 +149,54 @@ El proyecto sigue a la Fase 1 si se cumple esto, **sin importar qué muestre el 
 
 Si algo falla, se ajusta el alcance (por ejemplo, solo cine o solo anime) y se anota en *Desvíos del plan*.
 
+## Fase 1: datos
+
+Las tablas finales están en `data/processed/` y se regeneran con los scripts (no se versionan). El diccionario de cada columna está en [docs/datos.md](docs/datos.md).
+
+| Tabla | Contenido |
+|---|---|
+| `cine_pares` | Pares de películas consecutivas de una saga, con covariables |
+| `cine_referencia` | Películas comparables que no son secuelas: población para estimar $`\mu(X)`$ |
+| `cine_director` | Control: primera película posterior del director de la parte 1 que no es secuela |
+| `anime_pares` | Pares de temporadas TV consecutivas, con covariables y distribución completa de puntajes de AniList |
+| `anime_referencia` | Series TV comparables que no son secuela de otra |
+| `anime_usuarios` | Una fila por (usuario, par) para cada usuario de la muestra que puntuó la parte 1 |
+| `anime_usuarios_resumen` | Por par: usuarios que puntuaron la parte 1, cuántos siguieron y comparación con la distribución completa |
+
+### Cómo reproducir
+
+```bash
+# Cine
+python -m src.ingest.imdb
+python -m src.ingest.wikidata
+python -m src.viability.cine
+python -m src.build.cine
+
+# Anime
+python -m src.ingest.anilist                          # catálogo (~25 min)
+python -m src.viability.anime
+python -m src.ingest.anilist estadisticas             # distribuciones de puntaje por obra
+python -m src.ingest.anilist_usuarios --horas 8 --objetivo 30000   # repetir hasta llegar al objetivo
+python -m src.build.anime
+```
+
+### Variable de resultado
+
+- **Cine:** la nota de IMDb (1-10).
+- **Anime:** `meanScore` de AniList (media simple de los puntajes, 0-100). `averageScore`, que está ponderado, se usa como sensibilidad.
+
+### Muestra de usuarios de AniList
+
+Los usuarios se eligen al azar por ID entre todas las cuentas, no a partir de las listas de cada serie: AniList solo deja ver las primeras 5.000 entradas de cada una, y esas sobrerrepresentan a usuarios muy activos (en la prueba de viabilidad, la mediana fue de 564 anime por lista).
+
+De cada lote de 50 IDs al azar se piden, en una sola consulta paginada, sus entradas de las obras que forman pares (sin las pendientes). Los IDs que no existen y las listas privadas no devuelven nada. Así, para cada par, quienes puntuaron la parte 1 en la muestra son una muestra al azar de todos los que la puntuaron, que es lo que necesita la corrección dentro del usuario.
+
+Se excluyen los usuarios que probablemente usan la escala de 3 caritas: ≥ 3 puntajes, todos en {35, 60, 85}, que es como AniList normaliza esa escala a 0-100.
+
+### Resultado
+
+**Cine.** 799 pares en la muestra principal y 118 secuelas tardías. La población de referencia tiene 31.978 películas, de las cuales ~2 % recibió
+
 ## Datos
 
 | Fuente | Qué aporta | Límites |
