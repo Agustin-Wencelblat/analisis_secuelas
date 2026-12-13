@@ -1,6 +1,6 @@
 # Fase 2: resultados
 
-Generado el 2026-12-11 con `python -m src.analysis.run` (2000 réplicas de bootstrap por franquicia; intervalos al 95 %).
+Generado el 2026-12-12 con `python -m src.analysis.run` (2000 réplicas de bootstrap por franquicia; intervalos al 95 %).
 
 Especificación principal (prerregistrada): $`\mu(X)`$ con década, géneros y popularidad, estimada sobre la población de referencia.
 
