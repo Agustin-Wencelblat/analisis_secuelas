@@ -281,6 +281,10 @@ Las tablas finales están en `data/processed/` (diccionario en [docs/datos.md](d
 - **2026-12-08 — Siglas en la regla del título.** "C.H.U.D." se partía en letras sueltas y no formaba saga con "C.H.U.D. II". Ahora las siglas con puntos se leen como una palabra.
 - **2026-12-10 — Catálogo de AniList por ventanas de fecha.** AniList no permite más de 5.000 resultados por consulta, así que el catálogo se baja por año de estreno. Quedan afuera los anime sin fecha de inicio (anuncios sin estrenar).
 - **2026-12-10 — Descarga de usuarios por lotes de entradas.** AniList cuenta cada alias de una consulta como un pedido, así que no se pueden filtrar usuarios de a muchos. En lugar de bajar listas completas, se piden las entradas de 50 usuarios al azar por consulta, solo de las obras de pares. La escala de 3 puntos, que el README excluía por formato, ahora se detecta por los valores de los puntajes.
+- **2026-12-11 — Estrategias que no se pudieron hacer.** La diferencia entre la nota del público y la de la crítica (no hay datos de crítica abiertos y comparables) y las mitades de temporada (no se bajaron notas por episodio). En cine, $`\bar\eta`$ no está identificada y se reporta $`\delta + \bar\eta`$ como cota superior de $`\delta`$, como estaba previsto.
+- **2026-12-11 — Pares de anime en orden de la historia.** 22 continuaciones programadas tenían la parte 2 estrenada antes que la 1 (precuelas enlazadas en orden de la historia). Se excluyen, como en cine.
+- **2026-12-11 — $`\mu(X)`$ con popularidad.** La especificación prerregistrada condiciona en la popularidad, que se mide después del estreno y absorbe parte de la suerte de la original: con ella, la regresión a la media se anula por construcción. Se reportan también $`\mu(X)`$ sin popularidad y global; las conclusiones no cambian.
+- **2026-12-11 — Variantes de $`\bar\eta`$ no prerregistradas.** Por tramos de 10 puntos (sin suponer linealidad) y controlando la exigencia de cada usuario. Las dos dan valores cercanos a la principal (2,20 y 1,89, contra 2,17).
 
 ## Limitaciones conocidas
 
