@@ -96,21 +96,23 @@ La descomposición depende del modelo: $`\delta`$ es lo que queda una vez descon
 
 ### Cómo se estima cada término
 
-1. **Regresión de pares (cine y anime).** La selección actúa sobre el regresor $`Y_1`$, así que la regresión de $`Y_2`$ sobre $`Y_1`$ entre las obras con secuela no queda sesgada:
+**Regresión de pares (cine y anime).** La selección actúa sobre el regresor $`Y_1`$, así que la regresión de $`Y_2`$ sobre $`Y_1`$ entre las obras con secuela no queda sesgada:
 
-   ```math
-   \mathbb{E}[Y_{i2} \mid Y_{i1}, X_i, S_i = 1] = \mu(X_i) + \delta + \bar\eta + \rho\,\bigl(Y_{i1} - \mu(X_i)\bigr)
-   ```
+```math
+\mathbb{E}[Y_{i2} \mid Y_{i1}, X_i, S_i = 1] = \mu(X_i) + \delta + \bar\eta + \rho\,\bigl(Y_{i1} - \mu(X_i)\bigr)
+```
 
-   La pendiente estima $`\rho`$, la ordenada estima $`\delta + \bar\eta`$ y $`\mathrm{RM} = (1 - \hat\rho)\,\overline{(Y_1 - \mu(X))}`$. La nota esperable $`\mu(X)`$ se estima con una regresión sobre toda la población de referencia (las obras comparables, tengan secuela o no), con década, géneros y popularidad.
-2. **Comparación dentro del usuario (anime).** Para cada par, entre los usuarios que puntuaron las dos partes se ajusta $`R_{u2} = \alpha_i + b\,R_{u1}`$ con efectos fijos por par. La selección es sobre el regresor $`R_{u1}`$, así que $`b`$ no queda sesgada, y la autoselección es
+La pendiente estima $`\rho`$, la ordenada estima $`\delta + \bar\eta`$ y $`\mathrm{RM} = (1 - \hat\rho)\,\bar d_1`$, donde $`\bar d_1`$ es el promedio de $`Y_1 - \mu(X)`$ entre las originales con secuela. La nota esperable $`\mu(X)`$ se estima con una regresión sobre toda la población de referencia (las obras comparables, tengan secuela o no), con década, géneros y popularidad.
 
-   ```math
-   \eta_i = b\,\bigl(\bar R_{1}^{\,\text{siguieron}} - \bar R_{1}^{\,\text{todos}}\bigr).
-   ```
+**Comparación dentro del usuario (anime).** Para cada par, entre los usuarios que puntuaron las dos partes se ajusta $`R_{u2} = \alpha_i + b\,R_{u1}`$ con efectos fijos por par. La selección es sobre el regresor $`R_{u1}`$, así que $`b`$ no queda sesgada, y la autoselección es
 
-   Comparar directamente a cada usuario consigo mismo daría −1,60: elimina la autoselección pero suma una regresión a la media a nivel usuario, porque siguen los que puntuaron alto la parte 1.
-3. **En cine no hay notas por usuario**, así que $`\bar\eta`$ no está identificada y $`\delta + \bar\eta`$ es una cota superior de $`\delta`$.
+```math
+\eta_i = b\,\bigl(\bar R_{1}^{\,\text{siguieron}} - \bar R_{1}^{\,\text{todos}}\bigr).
+```
+
+Comparar directamente a cada usuario consigo mismo daría −1,60: elimina la autoselección pero suma una regresión a la media a nivel usuario, porque siguen los que puntuaron alto la parte 1.
+
+**En cine no hay notas por usuario**, así que $`\bar\eta`$ no está identificada y $`\delta + \bar\eta`$ es una cota superior de $`\delta`$.
 
 Los intervalos salen de un bootstrap que remuestrea franquicias enteras (2.000 réplicas), así que la dependencia entre pares de una misma saga queda contemplada.
 
