@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "analisis-secuelas"
+version = "1.0.0"
+description = "¿Las secuelas son peores? Regresión a la media, autoselección y efecto de ser secuela en cine y anime."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Agustin Wencelblat" }]
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "matplotlib>=3.8",
+    "duckdb>=1.1",
+    "pyarrow>=15",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "jupyter", "jinja2"]
+
+[project.urls]
+Repository = "https://github.com/Agustin-Wencelblat/analisis_secuelas"
+
+[tool.setuptools.packages.find]
+include = ["src*", "sim*"]
+
+[tool.pytest.ini_options]
+testpaths = ["sim/tests", "src/tests"]
+pythonpath = ["."]

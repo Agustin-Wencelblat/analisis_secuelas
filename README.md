@@ -1,5 +1,8 @@
 # ¿Las secuelas son peores?
 
+[![tests](https://github.com/Agustin-Wencelblat/analisis_secuelas/actions/workflows/tests.yml/badge.svg)](https://github.com/Agustin-Wencelblat/analisis_secuelas/actions/workflows/tests.yml)
+[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
+
 **Sí, y no es un artefacto estadístico.** Una vez descontadas la regresión a la media y la autoselección de quienes puntúan, la secuela queda por debajo de la original tanto en cine como en anime. Lo que sí resultó ser un artefacto es la creencia opuesta del anime, que las temporadas siguientes son mejores: la secuela sale mejor solo porque la puntúan los que disfrutaron la primera.
 
 Datos de IMDb, Wikidata y AniList: 799 pares de películas y 453 pares de temporadas de anime, más los puntajes individuales de 17.742 usuarios de AniList elegidos al azar. Las predicciones se [escribieron y commitearon antes de bajar los datos](#predicciones-y-resultados).
@@ -163,11 +166,11 @@ Se consultaron 126.600 IDs. 30.000 cuentas tenían entradas de obras de pares, y
 
 ## Reproducir
 
-Probado con Python 3.14.
+Probado con Python 3.14. Los tests corren en GitHub Actions con Python 3.12 y 3.14 en cada push.
 
 ```bash
 pip install -r requirements.txt
-pytest sim src                                     # 77 tests
+pytest                                             # 77 tests
 
 # Cine (~5 min)
 python -m src.ingest.imdb
@@ -192,6 +195,7 @@ El diccionario de las tablas finales (`data/processed/`) está en [`docs/datos.m
 ## Estructura
 
 ```
+├── .github/workflows/         tests en cada push
 ├── docs/
 │   ├── datos.md               diccionario de las tablas finales
 │   └── figuras/
@@ -207,7 +211,9 @@ El diccionario de las tablas finales (`data/processed/`) está en [`docs/datos.m
 │   ├── 00_simulacion.ipynb    validación de los estimadores con datos sintéticos
 │   └── 01_analisis.ipynb      resultados
 ├── reports/                   viabilidad, validación manual, descarga y resultados
-└── data/                      no versionado: raw, cache, interim, processed
+├── data/                      no versionado: raw, cache, interim, processed
+├── pyproject.toml             metadatos, dependencias y configuración de pytest
+└── LICENSE                    MIT
 ```
 
 El proyecto tuvo tres fases: **viabilidad** (¿hay datos suficientes y bien armados?), **datos** (tablas finales y muestra de usuarios) y **análisis**. Cada fase tiene su reporte en `reports/`.
@@ -233,3 +239,7 @@ El proyecto tuvo tres fases: **viabilidad** (¿hay datos suficientes y bien arma
 - **2026-12-11 — $`\mu(X)`$ con popularidad.** La especificación prerregistrada condiciona en la popularidad, que se mide después del estreno y absorbe parte de la suerte de la original: con ella, la regresión a la media se anula por construcción. Se reportan también $`\mu(X)`$ sin popularidad y global. En cine las conclusiones no cambian. En anime, $`\delta`$ pasa de −0,98 a −0,46 y −0,50, con intervalos que tocan el cero.
 - **2026-12-11 — Variantes de $`\bar\eta`$ no prerregistradas.** Por tramos de 10 puntos (sin suponer linealidad) y controlando la exigencia de cada usuario. Las dos dan valores cercanos a la principal (2,20 y 1,89, contra 2,17).
 - **2026-12-11 — Intervalos por bootstrap.** El plan decía errores estándar agrupados por franquicia; se usó un bootstrap que remuestrea franquicias enteras, que contempla la misma dependencia y da intervalos directos para los términos derivados ($`\mathrm{RM}`$, $`\delta`$).
+
+## Licencia
+
+El código está bajo licencia [MIT](LICENSE). La licencia no cubre los datos: los de IMDb son solo para uso personal y no comercial, y los de AniList se usan agregados, sin nombres ni IDs de usuarios. Por eso `data/` no está en el repo y se regenera con los scripts de [Reproducir](#reproducir).
