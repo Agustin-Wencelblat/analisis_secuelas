@@ -58,3 +58,23 @@ class UserRules:
     USER_BATCH = 50          # IDs al azar por lote (una consulta paginada de mediaList)
     TARGET_USERS = 20_000    # usuarios con alguna entrada de obras de pares
     SEED = 2026
+
+class PorQueRules:
+    """Fase 3: por qué las secuelas son peores (ver docs/prerregistro_fase3.md)."""
+    SEED = 2027
+    # Reviews guardadas por obra (muestra al azar) y cuántas se codifican
+    RESENAS_GUARDADAS_CINE = 40
+    RESENAS_CODIFICAR_CINE = 10
+    RESENAS_CODIFICAR_ANIME = 20
+    PAGINAS_ANILIST = 4              # hasta 200 reviews por anime
+    MAX_CARACTERES = 3_000           # texto que ve el modelo (se corta en el último espacio)
+    MIN_CARACTERES = 200             # reviews más cortas no se codifican
+    MIN_RESENAS_OBRA = 3             # reviews codificadas por obra para entrar al análisis
+    MIN_PARES = 150                  # pares por medio para el análisis de la caída
+    # Codificación
+    MODELO = "qwen2.5:14b"
+    OLLAMA_URL = "http://localhost:11434"
+    VERSION_PROMPT = "v1"
+    # Validación a mano
+    VALIDACION_N_POR_MEDIO = 30      # mitad originales, mitad secuelas
+    KAPPA_MIN = 0.60                 # kappa ponderado mínimo para usar una dimensión

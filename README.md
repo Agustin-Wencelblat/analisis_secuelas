@@ -76,6 +76,17 @@ En esta comparación, la nota esperable de cada película, $`\mu(X)`$, se estima
 
 **¿La calidad de una franquicia es constante?** Si lo fuera, las diferencias consecutivas en una cadena tendrían correlación $`-1/2`$. Las observadas son −0,23 en cine y −0,05 en anime: la calidad deriva de una entrega a otra, y buena parte de lo que cambia es permanente. Eso explica por qué la regresión a la media es tan chica.
 
+## Fase 3: ¿por qué? (en curso)
+
+Las fases anteriores muestran que las secuelas son peores; esta busca **qué cambia en cómo se habla de ellas**. El plan completo, con las predicciones, está en [`docs/prerregistro_fase3.md`](docs/prerregistro_fase3.md) y se commiteó antes de bajar los datos.
+
+- **Cine:** relevancia de tags del [MovieLens Tag Genome 2021](https://grouplens.org/datasets/movielens/tag-genome-2021/) (por ejemplo, `predictable` u `original`) y una muestra de las reviews de IMDb que distribuye GroupLens con ese dataset.
+- **Anime:** reviews de AniList.
+- **Codificación:** un modelo de lenguaje local (Ollama, `qwen2.5:14b`) codifica cada review en seis dimensiones (historia, personajes, novedad, ritmo, realización y final) y anota si compara con la entrega anterior. No sabe si la obra es una secuela. Solo se usan los campos que coinciden con una codificación a mano a ciegas (kappa de al menos 0,60).
+- **Contraste:** en cine, lo que cambia en la secuela se compara con lo que cambia en la siguiente película original del mismo director, como en el control de la fase 2.
+
+Las reviews dicen la razón que da quien escribe, no la causa: el resultado son atribuciones, no efectos.
+
 ## El modelo
 
 Para la franquicia $`i`$, sea $`\theta_i`$ su calidad persistente (lo que comparten las dos partes) y $`\varepsilon_{it}`$ lo propio de la entrega $`t`$:
@@ -172,7 +183,7 @@ Probado con Python 3.14. Los tests corren en GitHub Actions con Python 3.12 y 3.
 
 ```bash
 pip install -r requirements.txt
-pytest                                             # 77 tests
+pytest                                             # 98 tests
 
 # Cine (~5 min)
 python -m src.ingest.imdb
@@ -190,6 +201,16 @@ python -m src.build.anime
 # Análisis (~1 min)
 python -m src.analysis.run                         # reports/fase2_resultados.md
 jupyter notebook notebooks/01_analisis.ipynb
+
+# Fase 3: ¿por qué? (bajar a mano data/raw/genome_2021.zip, 1,8 GB, y tener Ollama con qwen2.5:14b)
+python -m src.ingest.genome                        # tags y reviews de cine (~10 min)
+python -m src.ingest.anilist_resenas               # reviews de anime (~45 min)
+python -m src.porque.cobertura                     # reports/viabilidad_resenas.md
+python -m src.porque.codificar prueba              # velocidad del modelo
+python -m src.porque.codificar validacion          # muestra para codificar a mano
+python -m src.porque.codificar kappa               # reports/validacion_resenas.md
+python -m src.porque.codificar todo                # todas las reviews (horas; retoma si se corta)
+python -m src.porque.analisis                      # reports/fase3_porque.md
 ```
 
 El diccionario de las tablas finales (`data/processed/`) está en [`docs/datos.md`](docs/datos.md).
@@ -200,14 +221,16 @@ El diccionario de las tablas finales (`data/processed/`) está en [`docs/datos.m
 ├── .github/workflows/         tests en cada push
 ├── docs/
 │   ├── datos.md               diccionario de las tablas finales
+│   ├── prerregistro_fase3.md  plan y predicciones de la fase 3
 │   └── figuras/
 ├── sim/                       modelo generativo, estimadores y sus tests
 ├── src/
 │   ├── config.py              rutas y reglas de inclusión
-│   ├── ingest/                IMDb, Wikidata, AniList (catálogo y usuarios)
+│   ├── ingest/                IMDb, Wikidata, AniList (catálogo, usuarios y reviews), Tag Genome
 │   ├── viability/             armado de pares, reglas y reportes de viabilidad
 │   ├── build/                 tablas finales con covariables
 │   ├── analysis/              estimadores sobre datos reales y análisis completo
+│   ├── porque/                fase 3: cobertura, codificación de reviews y análisis
 │   └── tests/
 ├── notebooks/
 │   ├── 00_simulacion.ipynb    validación de los estimadores con datos sintéticos
@@ -218,7 +241,7 @@ El diccionario de las tablas finales (`data/processed/`) está en [`docs/datos.m
 └── LICENSE                    MIT
 ```
 
-El proyecto tuvo tres fases: **viabilidad** (¿hay datos suficientes y bien armados?), **datos** (tablas finales y muestra de usuarios) y **análisis**. Cada fase tiene su reporte en `reports/`.
+El proyecto tuvo tres fases: **viabilidad** (¿hay datos suficientes y bien armados?), **datos** (tablas finales y muestra de usuarios) y **análisis**. Cada fase tiene su reporte en `reports/`. La fase 3 (¿por qué?) repite el mismo esquema con tags y reviews.
 
 ## Limitaciones
 
